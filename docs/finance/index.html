@@ -450,7 +450,11 @@ const polYear=t=>Math.floor(polT(t))+1;
 /* ========== 計算：持股、資產 ========== */
 const price=h=>h.price??PRICES[h.id]??null;
 const hval=h=>{const p=price(h);return p!=null?p*(h.shares||0):null};
-const holdTotal=f=>D.holdings.filter(f||(()=>true)).reduce((a,h)=>a+(hval(h)||0),0);
+// 借名登記（國巨 2327，或類別選「借名」）：只顯示，不算進市值、淨值、配息與報酬率
+const NOMINEE=['2327'];
+const isNom=h=>h.kind==='借名'||NOMINEE.includes(String(h.id||'').trim());
+const OWN=()=>D.holdings.filter(h=>!isNom(h));
+const holdTotal=f=>OWN().filter(f||(()=>true)).reduce((a,h)=>a+(hval(h)||0),0);
 const isDiv=h=>h.kind==='高股息';
 function dpsYear(h){ if(h.ttm) return h.ttm; if(h.dps) return h.dps*(h.payM?h.payM.split(',').length:4); return null; }
 const sumA=f=>D.assets.filter(f).reduce((s,a)=>s+(a.amount||0),0);
@@ -514,8 +518,8 @@ const SCH={
   assets:{cols:[{k:'name',t:'資產',w:1},{k:'kind',t:'類別',o:['現金','預備金','還款備援','還款專戶','房屋','其他']},{k:'status',t:'狀態',o:ST_A},{k:'amount',t:'金額',n:1},{k:'asof',t:'資料日期'},{k:'note',t:'備註',w:1}],blank:{name:'',kind:'現金',status:'實際',amount:null,asof:'',note:''}},
   loans:{cols:[{k:'name',t:'分段',w:1},{k:'kind',t:'種類',o:['房貸','理財型','到期還本']},{k:'principal',t:'本金／額度',n:1},{k:'drawn',t:'已動用',n:1},{k:'rate',t:'利率%',n:1,step:.01},{k:'years',t:'年限',n:1},{k:'grace',t:'寬限年',n:1},
     {t:'這個月繳',c:l=>loanPayAt(l,NOW)},{t:'目前餘額',c:l=>loanBalAt(l,NOW)},{t:'還清',c:l=>ymS(loanStart(l)+l.years*12-1),txt:1},{k:'note',t:'備註',w:1}],blank:{name:'',kind:'房貸',principal:null,drawn:null,rate:null,years:null,grace:0,start:'',note:''}},
-  holdings:{cols:[{k:'id',t:'代號'},{k:'name',t:'名稱'},{k:'kind',t:'類別',o:['高股息','個股','待賣','其他']},{k:'shares',t:'股數',n:1},{k:'cost',t:'成本',n:1},{k:'price',t:'現價',n:1,step:.01,ph:h=>PRICES[h.id]??''},
-    {t:'市值',c:h=>hval(h)},{t:'損益',c:h=>hval(h)!=null&&h.cost?hval(h)-h.cost:null,warn:v=>v<0},{t:'占比',c:h=>{const T=holdTotal();return T&&hval(h)!=null?hval(h)/T:null},p:1},{k:'target',t:'目標 %',n:1,step:1},{k:'dps',t:'每次配息',n:1,step:.001},{k:'payM',t:'發放月'},{k:'note',t:'備註',w:1}],
+  holdings:{cols:[{k:'id',t:'代號'},{k:'name',t:'名稱'},{k:'kind',t:'類別',o:['高股息','個股','待賣','借名','其他']},{k:'shares',t:'股數',n:1},{k:'cost',t:'成本',n:1},{k:'price',t:'現價',n:1,step:.01,ph:h=>PRICES[h.id]??''},
+    {t:'市值',c:h=>hval(h)},{t:'損益',c:h=>hval(h)!=null&&h.cost?hval(h)-h.cost:null,warn:v=>v<0},{t:'占比',c:h=>{const T=holdTotal();return !isNom(h)&&T&&hval(h)!=null?hval(h)/T:null},p:1},{k:'target',t:'目標 %',n:1,step:1},{k:'dps',t:'每次配息',n:1,step:.001},{k:'payM',t:'發放月'},{k:'note',t:'備註',w:1}],
     blank:{id:'',name:'',kind:'高股息',shares:0,cost:0,target:0,payM:'',dps:null,ttm:null,note:''}},
   actions:{cols:[{k:'done',t:'完成',chk:1},{k:'when',t:'時程'},{k:'text',t:'事項',w:1},{k:'area',t:'分類',o:['貸款','收支','資產','投資','保單','保障','記帳','其他']}],blank:{done:false,when:'',text:'',area:'其他'}},
   sources:{cols:[{k:'done',t:'已補',chk:1},{k:'freq',t:'頻率',o:['每月','每季','每年','事件','一次性']},{k:'inst',t:'機構'},{k:'item',t:'要下載的資料',w:1},{k:'fmt',t:'格式'},{k:'status',t:'狀態',o:['已有','缺口','待確認']},{k:'last',t:'最近補到'},{k:'note',t:'用途',w:1}],blank:{done:false,freq:'每月',inst:'',item:'',fmt:'',status:'缺口',last:'',note:''}},
@@ -686,21 +690,22 @@ function renderAlloc(){
 function renderInvest(){
   const s=S(), T=holdTotal(), hd=holdTotal(isDiv), y=s.divYield/100;
   renderTable('holdings');
-  const cost=D.holdings.reduce((a,h)=>a+(h.cost||0),0), tsum=D.holdings.reduce((a,h)=>a+(+h.target||0),0);
+  const cost=OWN().reduce((a,h)=>a+(h.cost||0),0), tsum=OWN().reduce((a,h)=>a+(+h.target||0),0);
   $('#invKpis').innerHTML=kpi('股票總市值',wan(T),`成本 ${wan(cost)}，損益 ${wan(T-cost)}`)+kpi('高股息市值',wan(hd),`占 ${pct(hd/T)}`)+kpi('全年配息折算月均',fmt(hd*y/12),`以 ${s.divYield}% 估，目標 ${fmt(s.divGoal)}`)+kpi('還差市值',wan(Math.max(0,s.divGoal*12/y-hd)),`目標市值 ${wan(s.divGoal*12/y)}`);
   const n=[]; if(Math.abs(tsum-100)>0.5) n.push(note('bad',`目標 % 合計 ${fmt(tsum)}%，要調成 100%。`));
-  const low=D.holdings.filter(h=>isDiv(h)&&h.target>0).map(h=>({h,gap:h.target/100-(T?(hval(h)||0)/T:0)})).sort((a,b)=>b.gap-a.gap)[0];
+  const low=OWN().filter(h=>isDiv(h)&&h.target>0).map(h=>({h,gap:h.target/100-(T?(hval(h)||0)/T:0)})).sort((a,b)=>b.gap-a.gap)[0];
   if(low) n.push(note('good',`可以投資的時候，新錢先買 <b>${esc(low.h.id)} ${esc(low.h.name)}</b>（比目標少 ${pct(low.gap,1)}）。現在預備金還沒到 ${wan(s.investStartEf)}，先存現金。`));
   const hon=D.holdings.find(h=>h.id==='2317'); if(hon&&T){ const w=hval(hon)/T; n.push(note(w>.25?'bad':'warn',`鴻海占 ${pct(w,1)}，上限 25%。加碼只用波段賣出拿回的錢；收盤跌破 216 先砍波段 250 股；月營收年增低於 15% 或連兩月年減，核心減碼一半。`)); }
-  D.holdings.filter(h=>h.kind==='待賣'&&h.shares>0).forEach(h=>n.push(note('warn',`${esc(h.name)} ${fmt(h.shares)} 股約 ${fmt(hval(h))} 待賣；成交前還是個股，不算高股息。`)));
+  D.holdings.filter(h=>h.kind==='待賣'&&h.shares>0&&!isNom(h)).forEach(h=>n.push(note('warn',`${esc(h.name)} ${fmt(h.shares)} 股約 ${fmt(hval(h))} 待賣；成交前還是個股，不算高股息。`)));
+  D.holdings.filter(isNom).forEach(h=>n.push(note('warn',`${esc(h.id)} ${esc(h.name||'')} 是<b>借名登記</b>，不是自己的錢：不算進股票市值、淨資產、配息目標和報酬率。`)));
   n.push(note('warn','現階段不做股票質押，避免房貸、保單、股票擔保借款三種風險疊在一起。'));
   $('#invNotes').innerHTML=n.join('');
-  const H=D.holdings.filter(isDiv), ttmY=H.reduce((a,h)=>a+(dpsYear(h)||0)*(h.shares||0),0);
+  const H=OWN().filter(isDiv), ttmY=H.reduce((a,h)=>a+(dpsYear(h)||0)*(h.shares||0),0);
   let ds='<thead><tr><th>估法</th><th class="r">全年配息</th><th class="r">折算月均</th><th class="r">達標需要市值</th><th class="r">還差</th></tr></thead><tbody>';
   [[`規劃殖利率 ${s.divYield}%`,hd*y,s.divGoal*12/y],['保守 6.5%',hd*.065,s.divGoal*12/.065],['近四季實際配息（歷史）',ttmY,hd&&ttmY?s.divGoal*12/(ttmY/hd):null]].forEach(([l,a,need])=>{ ds+=`<tr><td>${l}</td><td class="r num">${fmt(a)}</td><td class="r num">${fmt(a/12)}</td><td class="r num">${fmt(need)}</td><td class="r num">${need?fmt(Math.max(0,need-hd)):'—'}</td></tr>`; });
   $('#divSum').innerHTML=ds+'</tbody>';
   const months=[...Array(12)].map((_,i)=>NOW+1+i); let c='<thead><tr><th>標的</th><th>依據</th>'+months.map(t=>`<th class="r">${t%12+1}月</th>`).join('')+'<th class="r">合計</th></tr></thead><tbody>'; const colT=Array(12).fill(0), nhi=Array(12).fill(0);
-  D.holdings.filter(h=>h.payM&&h.shares&&(h.dps||dpsYear(h))).forEach(h=>{ const pm=h.payM.split(',').map(Number), per=(h.dps??(dpsYear(h)/pm.length))*(h.shares||0); let s2=0;
+  OWN().filter(h=>h.payM&&h.shares&&(h.dps||dpsYear(h))).forEach(h=>{ const pm=h.payM.split(',').map(Number), per=(h.dps??(dpsYear(h)/pm.length))*(h.shares||0); let s2=0;
     c+=`<tr><td>${esc(h.id)}</td><td class="st">${h.dps?'最近一次／已公告':'近四季平均'}</td>`+months.map((t,i)=>{ const v=pm.includes(t%12+1)?per:0; colT[i]+=v; if(v>=20000) nhi[i]+=v*.0211; s2+=v; return `<td class="r num" style="${v>=20000?'color:var(--bad)':''}">${v?fmt(v):''}</td>`; }).join('')+`<td class="r num">${fmt(s2)}</td></tr>`; });
   const sm=a=>a.reduce((x,y)=>x+y,0);
   c+=`<tr class="tot"><td colspan="2">稅前合計</td>${colT.map(v=>`<td class="r num">${v?fmt(v):''}</td>`).join('')}<td class="r num">${fmt(sm(colT))}</td></tr>`;

@@ -7,7 +7,8 @@
 - 股數一律以永豐庫存為準（買賣後自動更新）。
 - 成本：股數跟 HOLDINGS 一樣就沿用 HOLDINGS 的成本（含手續費較準），不一樣就用永豐的平均價 × 股數。
 - 停損、停利、since、dividends、note 照 HOLDINGS 的設定。
-- HOLDINGS 寫 `exclude: ["代號"]` 的股票（例如借名）不列入。
+- HOLDINGS 寫 `exclude: ["代號"]` 的股票完全不列入。
+- 借名登記（預設國巨 2327，或 HOLDINGS 的 `nominee: ["代號"]`）照樣列出、標成借名，不計入合計與報酬率。
 - HOLDINGS 有、永豐庫存沒有的 → 視為已賣出，不列入（會在 Telegram 私訊提醒）。
 
 這個 repo 是公開的，Actions log 大家看得到，所以這裡的 log 一律不印代號、股數、金額。
@@ -19,7 +20,7 @@ import os
 
 import yaml
 
-from stockapp.holdings import Holding
+from stockapp.holdings import Holding, nominee_ids
 
 log = logging.getLogger(__name__)
 
@@ -78,14 +79,19 @@ def fetch_positions() -> dict[str, tuple[float, float]] | None:
 
 
 def merge(manual: list[Holding], positions: dict[str, tuple[float, float]],
-          exclude: set[str]) -> tuple[list[Holding], list[str]]:
+          exclude: set[str], nominee: set[str] | None = None) -> tuple[list[Holding], list[str]]:
     """把永豐庫存和 HOLDINGS 合併，回傳 (持股, 給 Telegram 私訊的變動說明)。"""
+    nominee = nominee or set()
     by_id = {h.id: h for h in manual}
     out, notes = [], []
     for sid, (shares, cost) in sorted(positions.items()):
         if sid in exclude:
             continue
         h = by_id.get(sid)
+        if sid in nominee:   # 借名登記：照庫存列出，但標成借名、不提醒變動
+            base = h.__dict__ if h else {"stop_loss": None, "take_profit": None}
+            out.append(Holding(**{**base, "id": sid, "shares": shares, "cost": cost, "nominee": True}))
+            continue
         if h is None:
             out.append(Holding(id=sid, shares=shares, cost=cost, stop_loss=None, take_profit=None))
             notes.append(f"{sid} 新增 {shares:,.0f} 股（均價 {cost / shares:,.2f}）")
@@ -95,7 +101,7 @@ def merge(manual: list[Holding], positions: dict[str, tuple[float, float]],
             h = Holding(**{**h.__dict__, "shares": shares, "cost": cost})
         out.append(h)
     for h in manual:
-        if h.id not in positions and h.id not in exclude:
+        if h.id not in positions and h.id not in exclude and h.id not in nominee:
             notes.append(f"{h.id} 永豐庫存裡沒有（已賣出？），先不列入")
     return out, notes
 
@@ -108,4 +114,4 @@ def sync(manual: list[Holding]) -> tuple[list[Holding], list[str]]:
         return manual, ["⚠️ 永豐庫存讀取失敗，今天先用 HOLDINGS 的資料", f"原因：{LAST_ERROR}"]
     if not pos and manual:  # 帳戶沒簽署完成時也可能回空的，別把持股清光
         return manual, ["⚠️ 永豐庫存是空的，今天先用 HOLDINGS 的資料（全部賣光的話請清空 HOLDINGS）"]
-    return merge(manual, pos, excluded())
+    return merge(manual, pos, excluded(), nominee_ids())

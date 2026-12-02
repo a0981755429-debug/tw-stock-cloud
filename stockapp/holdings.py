@@ -11,6 +11,9 @@
         since: 2024-03-15   # 選填：第一次買進日，用來算「含息總報酬」（這天之後除息的配息才算你領到的）
         dividends: 12000    # 選填：已領配息總額（元）；有填就直接用，不用 since 推算
 
+借名登記的股票（預設國巨 2327，也可以在 HOLDINGS 加 `nominee: ["代號"]`）照樣顯示、標示「借名登記」，
+但不列入總市值、占比、報酬率與配息。
+
 本機測試時也可以放在 repo 根目錄的 holdings.yml（已加進 .gitignore，不會上傳）。
 公開網頁只會看到損益百分比與占比，金額、股數、成本只透過 Telegram 私訊。
 """
@@ -30,6 +33,8 @@ from stockapp.data import Quote
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
 HOLDINGS = ROOT / "holdings.yml"
+# 借名登記：股票在自己名下但不是自己的錢，只顯示、不計入任何合計與報酬率
+NOMINEE_DEFAULT = {"2327"}   # 國巨
 
 
 
@@ -43,26 +48,40 @@ class Holding:
     note: str = ""
     since: str = ""              # 第一次買進日 YYYY-MM-DD（算含息報酬用）
     dividends: float | None = None  # 手填已領配息總額（元），優先於 since 推算
+    nominee: bool = False        # 借名登記：顯示但不計入
 
     @property
     def avg_cost(self) -> float:
         return self.cost / self.shares if self.shares else 0.0
 
 
-def load(path: Path = HOLDINGS) -> list[Holding]:
+def _raw(path: Path = HOLDINGS):
     text = os.environ.get("HOLDINGS")
     if not text:
         try:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            return []
+            return {}
     try:
         raw = yaml.safe_load(text) or {}
     except yaml.YAMLError:
         log.warning("持股資料不是正確的 YAML 格式，已略過")  # 不印內容，避免外洩到公開 log
+        return None
+    return {"holdings": raw} if isinstance(raw, list) else raw
+
+
+def nominee_ids(path: Path = HOLDINGS) -> set[str]:
+    """借名登記的代號：預設國巨，加上 HOLDINGS 的 nominee 清單。"""
+    raw = _raw(path) or {}
+    extra = raw.get("nominee") if isinstance(raw, dict) else None
+    return NOMINEE_DEFAULT | {str(x).strip() for x in (extra or [])}
+
+
+def load(path: Path = HOLDINGS) -> list[Holding]:
+    raw = _raw(path)
+    if raw is None:
         return []
-    if isinstance(raw, list):
-        raw = {"holdings": raw}
+    nom = nominee_ids(path)
     out = []
     for item in raw.get("holdings") or []:
         try:
@@ -84,6 +103,7 @@ def load(path: Path = HOLDINGS) -> list[Holding]:
             stop_loss=float(sl) if sl not in (None, "") else None,
             take_profit=float(tp) if tp not in (None, "") else None,
             since=str(item.get("since") or "")[:10], dividends=dv,
+            nominee=sid in nom or bool(item.get("nominee")),
         ))
     return out
 
@@ -123,21 +143,25 @@ def portfolio(holdings: list[Holding], prices: dict[str, float], names: dict[str
             "pl": round(pl) if pl is not None else None,
             "pl_pct": round(pl / h.cost * 100, 2) if pl is not None and h.cost else None,
             "stop_loss": h.stop_loss, "take_profit": h.take_profit, "note": h.note,
+            "nominee": h.nominee,
         })
-    total_v = sum(r["value"] for r in rows if r["value"] is not None)
-    total_c = sum(r["cost"] for r in rows if r["value"] is not None)
+    # 借名登記只顯示，不算進任何合計、占比、報酬率與配息
+    own = [r for r in rows if not r["nominee"]]
+    total_v = sum(r["value"] for r in own if r["value"] is not None)
+    total_c = sum(r["cost"] for r in own if r["value"] is not None)
     for r in rows:
-        r["weight"] = round(r["value"] / total_v * 100, 1) if total_v and r["value"] is not None else None
+        r["weight"] = (round(r["value"] / total_v * 100, 1)
+                       if total_v and r["value"] is not None and not r["nominee"] else None)
     # ETF（代號 00 開頭）本身已分散，只對個股提醒集中度
     warnings = [f"{r['name']} 占持股 {r['weight']:.0f}%，單一個股集中度偏高"
-                for r in rows if (r["weight"] or 0) > 40 and not r["id"].startswith("00")]
+                for r in own if (r["weight"] or 0) > 40 and not r["id"].startswith("00")]
     # 含息總報酬：只有全部持股都算得出配息時才給整體數字，避免缺一檔造成誤導
-    priced = [r for r in rows if r["value"] is not None]
+    priced = [r for r in own if r["value"] is not None]
     all_div = bool(priced) and all(r["total_pl"] is not None for r in priced)
     total_div = sum(r["div_received"] for r in priced) if all_div else None
-    income = sum(r["annual_income"] or 0 for r in rows)
+    income = sum(r["annual_income"] or 0 for r in own)
     return {
-        "rows": sorted(rows, key=lambda r: -(r["value"] or 0)),
+        "rows": sorted(rows, key=lambda r: (r["nominee"], -(r["value"] or 0))),
         "total_value": round(total_v), "total_cost": round(total_c),
         "total_pl": round(total_v - total_c),
         "total_pl_pct": round((total_v - total_c) / total_c * 100, 2) if total_c else None,
@@ -154,7 +178,8 @@ def public_view(pf: dict) -> dict:
     return {
         "rows": [{"id": r["id"], "name": r["name"], "price": r["price"],
                   "pl_pct": r["pl_pct"], "total_pl_pct": r["total_pl_pct"], "yoc_pct": r["yoc_pct"],
-                  "weight": r["weight"], "next_ex": (r["next_div"] or {}).get("ex")} for r in pf["rows"]],
+                  "weight": r["weight"], "next_ex": (r["next_div"] or {}).get("ex"),
+                  "nominee": r.get("nominee", False)} for r in pf["rows"]],
         "total_pl_pct": pf["total_pl_pct"],
         "total_return_pct": pf["total_return_pct"],
         "income_yield_pct": pf["income_yield_pct"],
@@ -166,6 +191,9 @@ def summary_text(pf: dict) -> str:
     lines = ["💼 持股損益（私訊）"]
     for r in pf["rows"]:
         if r["value"] is None:
+            continue
+        if r.get("nominee"):
+            lines.append(f"{r['id']} {r['name']}（借名登記，不計入）{r['shares']:,.0f} 股｜市值 {r['value']:,}")
             continue
         lines.append(f"{r['id']} {r['name']} {r['shares']:,.0f} 股｜市值 {r['value']:,}｜{r['pl']:+,}（{r['pl_pct']:+.1f}%）｜占 {r['weight']:.0f}%")
         if r["div_received"] is not None:
@@ -187,6 +215,9 @@ def dividend_reminders(pf: dict | None, items: list[dict], today: date, days: in
     t = today.isoformat()
     lines, seen = [], set()
     for r in (pf or {}).get("rows", []):
+        if r.get("nominee"):
+            seen.add(r["id"])   # 借名的配息不是自己的，不提醒
+            continue
         n = r.get("next_div")
         if n and t <= n["ex"] <= end:
             seen.add(r["id"])

@@ -202,7 +202,7 @@ function verdictBlock(v){
   if (!v) return "";
   const li = (xs, c) => xs.length ? xs.map(x => `<li><span class="pts ${c}">${x.pts > 0 ? "+" : ""}${x.pts}</span>${esc(x.factor)}：${esc(x.text)}</li>`).join("") : `<li class="live">沒有</li>`;
   return `<div class="sec"><h3>綜合訊號（技術・籌碼・基本面・分析師・殖利率・持股）</h3><div class="vd">
-    <div class="hd"><span class="badge ${vClass(v)}">${esc(v.label)} ${v.score > 0 ? "+" : ""}${v.score}</span><span class="act">${esc(v.action)}</span>${v.held ? `<span class="live">持股中</span>` : ""}</div>
+    <div class="hd"><span class="badge ${vClass(v)}">${esc(v.label)} ${v.score > 0 ? "+" : ""}${v.score}</span><span class="act">${esc(v.action)}</span>${v.held ? `<span class="live">持股中</span>` : v.nominee ? `<span class="live">借名登記・不計入</span>` : ""}</div>
     <div class="cols"><div><h4 class="up">支持買進</h4><ul>${li(v.buy, "up")}</ul></div>
       <div><h4 class="down">支持賣出 / 暫緩</h4><ul>${li(v.sell, "down")}</ul></div></div>
     ${v.info.length ? `<div class="note">參考（不加分）：<ul>${v.info.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
@@ -227,7 +227,9 @@ function renderPf(){
   const el = $("#pf");
   if (!pf || !pf.rows || !pf.rows.length || !(FILTER === "all" || FILTER === "hold")) { el.innerHTML = ""; return; }
   // 盤中：用「即時價 ÷ 收盤價」把百分比往前推，不需要（也不公開）金額
-  const rows = pf.rows.map(r => {
+  // 借名登記（國巨）：另外列出，不算進占比、報酬率
+  const nom = pf.rows.filter(r => r.nominee).map(r => { const q = QUOTES[r.id]; return {...r, now: q ? q.price : r.price}; });
+  const rows = pf.rows.filter(r => !r.nominee).map(r => {
     const q = QUOTES[r.id], f = q && r.price ? q.price / r.price : 1;
     return {...r, live: !!q, now: q ? q.price : r.price, f,
             pl: r.pl_pct == null ? null : ((1 + r.pl_pct / 100) * f - 1) * 100, w: (r.weight || 0) * f,
@@ -254,6 +256,8 @@ function renderPf(){
     ${rows.map((r, i) => `<tr><td><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${PALETTE[i % PALETTE.length]};margin-right:4px"></i>${esc(r.name)}<div class="live">${esc(r.id)}</div></td>
       <td>${num(r.now)}</td><td class="${cls(r.pl)}">${r.pl == null ? "—" : pct(r.pl)}</td>${hasAnyTr(rows) ? `<td class="${cls(r.tr)}">${r.tr == null ? "—" : pct(r.tr)}</td>` : ""}<td>${r.w.toFixed(0)}%</td></tr>`).join("")}
     </table>
+    ${nom.length ? `<table class="hold" style="margin-top:6px;opacity:.75"><tr><th colspan="2">借名登記 · 不計入資產與報酬率</th></tr>
+      ${nom.map(r => `<tr><td>${esc(r.name)} <span class="chip" style="background:var(--chip);border-radius:4px;padding:0 4px;font-size:11px">借名登記</span><div class="live">${esc(r.id)}</div></td><td>${num(r.now)}</td></tr>`).join("")}</table>` : ""}
     ${(pf.warnings || []).map(w => `<div class="warn">⚠️ ${esc(w)}</div>`).join("")}
     <div class="live" style="margin-top:6px">金額、股數、成本只會用 Telegram 私訊給你 · ${hasTr ? "含息 = 股價報酬 + 已領配息（依第一次買進日推算）" : "含息報酬：在 HOLDINGS 加上 since（第一次買進日）就會算"} · 未扣賣出費用</div></div>`;
 }
@@ -261,7 +265,7 @@ function renderPf(){
 function render(){
   if (!DATA) return;
   renderPf();
-  const held = new Set(((DATA.portfolio || {}).rows || []).map(r => r.id));
+  const held = new Set(((DATA.portfolio || {}).rows || []).map(r => r.id));  // 含借名，「持股」篩選照樣看得到
   const list = DATA.stocks.filter(s =>
     FILTER === "all" ||
     (FILTER === "hold" && held.has(s.id)) ||

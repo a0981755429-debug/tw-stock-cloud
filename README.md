@@ -64,7 +64,7 @@ holdings:
 1. 到永豐「理財網 › API 管理」（https://www.sinotrade.com.tw/newweb/PythonAPIKey/）簽署 API 使用條款，完成官方要求的模擬測試。
 2. 新增 API Key：權限**只勾「帳務」和「正式環境」，不要勾「交易」**（這把鑰匙就算外洩也不能下單）。IP 限制不要設，GitHub 主機的 IP 每次都不同。Secret Key 只會出現一次，記得先抄下來。
 3. 到 Settings › Secrets › Actions 新增兩個：`SJ_API_KEY`、`SJ_SECRET_KEY`。
-4. 不想列入的股票（例如借名），在 `HOLDINGS` 最上面加一行：`exclude: ["代號"]`。
+4. 不想列入的股票，在 `HOLDINGS` 最上面加一行：`exclude: ["代號"]`。借名登記的股票（預設國巨 2327，其他可加 `nominee: ["代號"]`）會照樣顯示並標「借名登記」，但不算進總市值、占比、報酬率與配息。
 
 同步規則：股數以永豐為準；股數沒變就沿用你填的成本（含手續費較準），有變就改用永豐的均價。停損停利、`since` 一樣照 `HOLDINGS`。`HOLDINGS` 有、永豐沒有的會當成已賣出，Telegram 會告訴你哪幾檔變了。讀取失敗時自動改用 `HOLDINGS`。
 
