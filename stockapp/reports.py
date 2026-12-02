@@ -59,7 +59,7 @@ def _load_data() -> dict:
 
 
 def _held(d: dict) -> dict[str, dict]:
-    return {r["id"]: r for r in ((d.get("portfolio") or {}).get("rows") or [])}
+    return {r["id"]: r for r in ((d.get("portfolio") or {}).get("rows") or []) if not r.get("nominee")}
 
 
 # ---------------------------------------------------------------- 抓資料（連網）
