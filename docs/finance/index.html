@@ -285,6 +285,10 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
     <div class="row"><button class="btn" id="pwChange">變更密碼</button><span class="st" id="pwSt"></span></div>
     <div class="row"><button class="btn" id="exportJson">下載明文 JSON（自己保存）</button><label class="btn">匯入 JSON<input type="file" id="importJson" accept=".json" hidden></label></div>
   </div>
+  <div class="card"><h2>更新信箱（Claude 自動更新）</h2>
+    <p class="hint">Claude 每月整理好的數字，會用這裡的「公開鎖」加密後放進 <code>docs/finance/inbox.json</code>。只有你的平台（用你的密碼解開後）打得開；Claude 看不到你的資料，也不需要你的密碼。你打開平台時會自動套用新的更新，看過沒問題按「儲存」。</p>
+    <p class="st" id="inboxSt"></p>
+  </div>
 </section>
 
 </main>
@@ -320,8 +324,57 @@ async function derive(pass,salt,iter,extractable){
 async function decryptVault(v,key){ const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(v.iv)},key,unb64(v.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
 async function encryptData(){ const iv=crypto.getRandomValues(new Uint8Array(12));
   const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},KEY,new TextEncoder().encode(JSON.stringify(D))));
-  return {v:1,kdf:'PBKDF2-SHA256',iter:ITER,salt:b64(SALT),iv:b64(iv),ct:b64(ct)}; }
+  const out={v:1,kdf:'PBKDF2-SHA256',iter:ITER,salt:b64(SALT),iv:b64(iv),ct:b64(ct)}; if(D.inboxKey&&D.inboxKey.pub) out.pub=D.inboxKey.pub; return out; }
 const ls={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
+
+/* ========== 更新信箱：Claude 用公鑰加密的更新，打開平台時自動套用 ==========
+   金鑰：ECDH P-256。私鑰只存在加密的資料裡（D.inboxKey.priv），公鑰隨 vault.json 公開（pub 欄位）。
+   inbox.json：{v:1,items:[{id,created,epk,iv,ct}]}；每筆用一次性金鑰 ECDH → AES-GCM 加密，
+   內容是 {summary, ops:[{op:'set'|'push'|'upsert'|'remove', path, key?, match?, value?}]}。
+   已套用的 id 記在 D.inboxApplied，不會重複套用。 */
+const EC={name:'ECDH',namedCurve:'P-256'};
+async function ensureInboxKey(){
+  if(D.inboxKey&&D.inboxKey.priv&&D.inboxKey.pub) return false;
+  const kp=await crypto.subtle.generateKey(EC,true,['deriveKey']);
+  D.inboxKey={pub:await crypto.subtle.exportKey('jwk',kp.publicKey),priv:await crypto.subtle.exportKey('jwk',kp.privateKey),created:new Date().toISOString().slice(0,10)};
+  return true;
+}
+async function openInboxItem(it){
+  const priv=await crypto.subtle.importKey('jwk',D.inboxKey.priv,EC,false,['deriveKey']);
+  const eph=await crypto.subtle.importKey('jwk',it.epk,EC,false,[]);
+  const k=await crypto.subtle.deriveKey({name:'ECDH',public:eph},priv,{name:'AES-GCM',length:256},false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(it.iv)},k,unb64(it.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const getPath=(o,p)=>p?p.split('.').reduce((a,k)=>a==null?a:a[k],o):o;
+function applyOps(ops){
+  let n=0;
+  for(const o of ops||[]){
+    const parts=String(o.path||'').split('.');
+    if(parts.some(k=>!k||k==='__proto__'||k==='constructor'||k==='prototype')) continue;   // 擋原型污染
+    const last=parts.pop(); const parent=getPath(D,parts.join('.'));
+    if(parent==null||typeof parent!=='object') continue;
+    if(o.op==='set'){ parent[last]=o.value; n++; }
+    else if(o.op==='push'){ if(!Array.isArray(parent[last])) parent[last]=[]; parent[last].push(o.value); n++; }
+    else if(o.op==='upsert'&&o.key&&o.value){ if(!Array.isArray(parent[last])) parent[last]=[]; const arr=parent[last];
+      const i=arr.findIndex(x=>x&&x[o.key]===o.value[o.key]); if(i>=0) arr[i]={...arr[i],...o.value}; else arr.push(o.value); n++; }
+    else if(o.op==='remove'&&o.key){ const arr=parent[last]; if(Array.isArray(arr)){ const i=arr.findIndex(x=>x&&x[o.key]===o.match); if(i>=0){ arr.splice(i,1); n++; } } }
+  }
+  return n;
+}
+async function applyInbox(){
+  if(!D.inboxKey||!D.inboxKey.priv) return '';
+  let box; try{ const r=await fetch('inbox.json',{cache:'no-store'}); if(!r.ok) return ''; box=await r.json(); }catch{ return ''; }
+  D.inboxApplied=D.inboxApplied||[]; const done=[], bad=[];
+  for(const it of (box.items||[])){
+    if(!it||!it.id||D.inboxApplied.includes(it.id)) continue;
+    try{ const u=await openInboxItem(it); applyOps(u.ops); D.inboxApplied.push(it.id); done.push(u.summary||it.id); }
+    catch{ bad.push(it.id); }
+  }
+  let m=done.length?`已自動套用 ${done.length} 筆 Claude 的更新：${done.join('；')}。看過沒問題按「儲存」同步到 GitHub。`:'';
+  if(bad.length) m+=(m?' ':'')+`有 ${bad.length} 筆更新打不開（可能是用舊的公開鎖加密），已略過。`;
+  return m;
+}
 
 async function boot(){
   try{ VAULT=await (await fetch('vault.json',{cache:'no-store'})).json(); }catch{ $('#pwerr').textContent='讀不到資料檔 vault.json。'; return; }
@@ -336,6 +389,8 @@ async function unlockWith(key){
   const draft=ls.get('fin.draft');
   if(draft){ try{ const dv=JSON.parse(draft); if(dv.salt===VAULT.salt){ const dd=await decryptVault(dv,key); if((dd.savedAt||'')>(data.savedAt||'')){ data=dd; dirty=true; msg='這台裝置上有還沒同步的修改（本機草稿），已經載入。按「儲存」同步到 GitHub。'; } } }catch{} }
   D=data; if(migrate()){ dirty=true; msg='已套用新版計算與規劃結構（自動帶入貸款、現金門檻、資料狀態）。確認沒問題後按「儲存」同步到 GitHub。'; }
+  try{ if(await ensureInboxKey()){ dirty=true; msg=(msg?msg+' ':'')+'已建立「更新信箱」金鑰：按一次「儲存」後，Claude 就能把每月更新直接送進平台。'; }
+    const im=await applyInbox(); if(im){ dirty=true; msg=(msg?msg+' ':'')+im; } }catch(e){ console.warn('更新信箱失敗',e); }
   $('#lock').hidden=true; $('#app').hidden=false;
   buildNav(); showTab(ls.get('fin.tab')||'overview'); renderAll(); setDirty(dirty,dirty?'draft':''); showBanner(msg);
 }
@@ -866,7 +921,8 @@ function renderSnaps(){
   $('#snapNotes').innerHTML=n.join('');
 }
 $('#snapBtn').onclick=()=>{ const had=D.snapshots.some(r=>ym(r.month)===NOW); upsertSnap(false); renderAssets(); toast(had?'已用目前資料更新這個月的快照':'已記錄這個月的快照'); };
-function renderSettings(){ $$('[data-set]').forEach(el=>{ if(document.activeElement!==el) el.value=S()[el.dataset.set]??''; }); $('#repoIn').value=repoName(); if(!$('#tokSt').dataset.msg) $('#tokSt').textContent=ls.get('fin.token')?'已設定金鑰':'尚未設定金鑰'; }
+function renderSettings(){ $$('[data-set]').forEach(el=>{ if(document.activeElement!==el) el.value=S()[el.dataset.set]??''; }); $('#repoIn').value=repoName(); if(!$('#tokSt').dataset.msg) $('#tokSt').textContent=ls.get('fin.token')?'已設定金鑰':'尚未設定金鑰';
+  const ik=D.inboxKey; $('#inboxSt').textContent=!ik?'尚未建立':(VAULT&&VAULT.pub&&VAULT.pub.x===ik.pub.x?`已啟用（${ik.created||''} 建立，已套用 ${(D.inboxApplied||[]).length} 筆更新）`:'金鑰已建立，按「儲存」同步後啟用'); }
 function renderAll(soft){
   renderOverview(); renderInvest(); renderPolicy(); renderLoans(); renderMonthly(); renderAssets(); renderSettings();
   const a=document.activeElement; if(!soft||!(a&&a.closest&&a.closest('#p-alloc'))) renderAlloc();
@@ -878,8 +934,8 @@ $('#tokSave').onclick=()=>{ const t=$('#tokIn').value.trim(), r=$('#repoIn').val
 $('#tokClear').onclick=()=>{ ls.del('fin.token'); renderSettings(); };
 $('#pwChange').onclick=async()=>{ const a=$('#np1').value,b=$('#np2').value; if(a.length<8){ $('#pwSt').textContent='至少 8 個字。'; return; } if(a!==b){ $('#pwSt').textContent='兩次不一樣。'; return; }
   SALT=crypto.getRandomValues(new Uint8Array(16)); KEY=await derive(a,SALT,ITER,true); ls.del('fin.key'); $('#np1').value=$('#np2').value=''; setDirty(true); $('#pwSt').textContent='已換成新密碼，按上方「儲存」同步後生效。'; };
-$('#exportJson').onclick=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(D,null,1)],{type:'application/json'})); a.download='finance-data.json'; a.click(); };
-$('#importJson').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ D=JSON.parse(await f.text()); migrate(); setDirty(true); renderAll(); }catch{ alert('讀不到這個 JSON。'); } };
+$('#exportJson').onclick=()=>{ const {inboxKey,...rest}=D; const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(rest,null,1)],{type:'application/json'})); a.download='finance-data.json'; a.click(); };
+$('#importJson').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const keep={inboxKey:D.inboxKey,inboxApplied:D.inboxApplied}; D=JSON.parse(await f.text()); if(keep.inboxKey) D.inboxKey=keep.inboxKey; D.inboxApplied=[...new Set([...(keep.inboxApplied||[]),...(D.inboxApplied||[])])]; migrate(); setDirty(true); renderAll(); }catch{ alert('讀不到這個 JSON。'); } };
 $('#srcReset').onclick=()=>{ D.sources.forEach(s=>s.done=false); renderTable('sources'); setDirty(true); };
 window.addEventListener('beforeunload',e=>{ if(dirty) e.preventDefault(); });
 boot();

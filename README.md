@@ -232,3 +232,4 @@ python -m stockapp.intraday --force --no-push
 - **淨值走勢**（資產分頁）：每月一筆總資產／總負債／淨值快照，按「儲存」時當月沒有快照會自動記，也可以手動重記；快照一樣加密存在 vault.json。
 - **提前還款試算**（貸款分頁）：每月多繳、一次還本（可選月份）、房貸縮短年限或降低月付，算省下利息、還清月份、③到期要一次還多少，並比較同樣的錢還哪一筆最划算。
 - 本機加解密：`FIN_PASS=密碼 node tools/finance_vault.mjs encrypt|decrypt 來源 目的`
+- **更新信箱（Claude 自動更新）**：平台第一次解鎖會建立一組金鑰，私鑰跟資料一起加密，公鑰放在 vault.json 的 `pub`。Claude 用 `node tools/finance_inbox.mjs add 更新.json` 把每月更新加密進 `docs/finance/inbox.json`，你打開平台時自動套用（已套用的不會重複），看過按「儲存」。Claude 看不到資料、也不需要密碼。「下載明文 JSON」不含私鑰。
