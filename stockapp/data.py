@@ -33,7 +33,8 @@ _UA = {
 
 
 # ---------------------------------------------------------------- FinMind
-def finmind(dataset: str, data_id: str | None = None, start_date: str | None = None) -> pd.DataFrame:
+def finmind(dataset: str, data_id: str | None = None, start_date: str | None = None,
+            *, strict: bool = False) -> pd.DataFrame:
     params = {"dataset": dataset}
     if data_id:
         params["data_id"] = data_id
@@ -48,11 +49,18 @@ def finmind(dataset: str, data_id: str | None = None, start_date: str | None = N
             r = requests.get(FINMIND_URL, params=params, headers=headers, timeout=30)
             j = r.json()
             if r.status_code == 200 and j.get("status", 200) == 200:
+                if strict and not isinstance(j.get("data"), list):
+                    raise ValueError("invalid FinMind data payload")
                 return pd.DataFrame(j.get("data") or [])
-            log.warning("FinMind %s %s 回 %s: %s", dataset, data_id, r.status_code, str(j.get("msg"))[:120])
+            if not strict:
+                log.warning("FinMind %s %s 回 %s: %s", dataset, data_id, r.status_code, str(j.get("msg"))[:120])
         except Exception as e:  # noqa: BLE001
-            log.warning("FinMind %s %s 失敗: %s", dataset, data_id, e)
-        time.sleep(2 * (attempt + 1))
+            if not strict:
+                log.warning("FinMind %s %s 失敗: %s", dataset, data_id, e)
+        if attempt < 2:
+            time.sleep(2 * (attempt + 1))
+    if strict:
+        raise RuntimeError("FinMind dividend source unavailable")
     return pd.DataFrame()
 
 
@@ -284,11 +292,11 @@ def _ago(days: int) -> str:
     return (date.today() - timedelta(days=days)).isoformat()
 
 
-def dividend_events(stock_id: str) -> list[dict]:
+def dividend_events(stock_id: str, *, strict: bool = False) -> list[dict]:
     """現金配息清單（含已公告未除息）：FinMind 股利政策表 + 除權息結果表。"""
     from stockapp import insights
-    policy = finmind("TaiwanStockDividend", stock_id, _ago(800))
-    result = finmind("TaiwanStockDividendResult", stock_id, _ago(800))
+    policy = finmind("TaiwanStockDividend", stock_id, _ago(800), strict=strict)
+    result = finmind("TaiwanStockDividendResult", stock_id, _ago(800), strict=strict)
     return insights.dividend_events(policy, result)
 
 
