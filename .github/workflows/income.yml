@@ -33,4 +33,5 @@ jobs:
           SJ_API_KEY: ${{ secrets.SJ_API_KEY }}
           SJ_SECRET_KEY: ${{ secrets.SJ_SECRET_KEY }}
           DIVIDEND_TARGET: ${{ secrets.DIVIDEND_TARGET }}   # 選填，預設 10000
+          DIVIDEND_ENTITLEMENTS: ${{ secrets.DIVIDEND_ENTITLEMENTS }}  # 選填，只放已核對的股數
         run: python -m stockapp.income
