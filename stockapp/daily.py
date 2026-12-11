@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
-from stockapp import analysts, broker, config, data, holdings, insights, journal, notify, reports, verdict
+from stockapp import analysts, broker, config, data, finance_sync, holdings, insights, journal, notify, reports, verdict
 from stockapp.indicators import sma
 from stockapp.signals import analyze
 
@@ -271,10 +271,14 @@ def main(argv=None) -> int:
 
     config.DOCS.mkdir(exist_ok=True)
     public_items = [{k: v for k, v in it.items() if not k.startswith("_")} for it in items]
+    idx = _safe(lambda: data.index_stats(now.date()), None, "加權指數一年高點")
     out = {"updated_at": now.strftime("%Y-%m-%d %H:%M"), "stocks": public_items,
-           "portfolio": holdings.public_view(pf) if pf else None}
+           "portfolio": holdings.public_view(pf) if pf else None, "index": idx}
     (config.DOCS / "data.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
     log.info("已寫入 docs/data.json（%d 檔）", len(items))
+    if pf:
+        src = "永豐" if broker.enabled() and not any("⚠️" in n for n in broker_notes) else "HOLDINGS"
+        _safe(lambda: finance_sync.push(pf["rows"], now.strftime("%Y-%m-%d"), src), False, "持股同步到財務平台")
 
     if not args.no_push and settings.signal_notify and items:
         msg = summary_message(items, now.strftime("%m/%d"))

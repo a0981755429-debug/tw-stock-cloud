@@ -69,7 +69,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data.json docs/analysts.json
+          git add docs/data.json docs/analysts.json docs/finance/inbox.json
           git add state/reports_sent.json 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -m "盤後資料更新 $(TZ=Asia/Taipei date +%F)"

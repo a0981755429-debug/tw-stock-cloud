@@ -317,3 +317,52 @@ def health(stock_id: str) -> dict:
         "cash_flow": insights.cash_flow(finmind("TaiwanStockCashFlowsStatement", stock_id, _ago(1000))),
         "balance": insights.balance(finmind("TaiwanStockBalanceSheet", stock_id, _ago(200))),
     }
+
+
+# ---------------------------------------------------------------- 加權指數一年高點
+def index_stats(today: date | None = None) -> dict | None:
+    """加權指數最新收盤、近一年收盤最高點與距高點跌幅（財務規劃台的③加碼檢查用）。
+
+    先用 yfinance ^TWII，失敗改用 FinMind TaiwanStockPrice（TAIEX）。都抓不到回 None。
+    """
+    closes = _index_closes_yfinance()
+    src = "Yahoo Finance"
+    if closes is None or closes.empty:
+        closes = _index_closes_finmind()
+        src = "FinMind"
+    return index_summary(closes, today or date.today(), src)
+
+
+def index_summary(closes: pd.Series | None, today: date, src: str = "") -> dict | None:
+    """closes：index=日期、值=收盤。只看今天往前 365 天。"""
+    if closes is None or len(closes) == 0:
+        return None
+    s = closes.dropna().astype(float).sort_index()
+    s = s[s.index >= pd.Timestamp(today - timedelta(days=365))]
+    if s.empty:
+        return None
+    hi_at = s.idxmax()
+    close, hi = float(s.iloc[-1]), float(s.max())
+    return {"close": round(close, 2), "date": s.index[-1].strftime("%Y-%m-%d"),
+            "high_1y": round(hi, 2), "high_date": hi_at.strftime("%Y-%m-%d"),
+            "dd_pct": round((close / hi - 1) * 100, 2) if hi else None, "src": src}
+
+
+def _index_closes_yfinance() -> pd.Series | None:
+    try:
+        import yfinance as yf
+        h = yf.Ticker("^TWII").history(period="1y", interval="1d", auto_adjust=False)
+    except Exception as e:  # noqa: BLE001
+        log.info("yfinance 加權指數失敗：%s", e)
+        return None
+    if h is None or h.empty:
+        return None
+    h.index = pd.to_datetime(h.index).tz_localize(None).normalize()
+    return h["Close"]
+
+
+def _index_closes_finmind() -> pd.Series | None:
+    df = finmind("TaiwanStockPrice", "TAIEX", (date.today() - timedelta(days=380)).isoformat())
+    if df.empty or "close" not in df:
+        return None
+    return pd.Series(df["close"].astype(float).values, index=pd.to_datetime(df["date"]))
