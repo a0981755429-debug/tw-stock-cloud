@@ -1,0 +1,36 @@
+from datetime import date
+
+import pandas as pd
+
+from stockapp import data, finance_sync
+
+
+def test_index_summary_drawdown_from_one_year_high():
+    idx = pd.to_datetime(["2025-11-01", "2026-03-02", "2026-07-01", "2026-12-11"])
+    s = pd.Series([30000.0, 25000.0, 28000.0, 23800.0], index=idx)
+    out = data.index_summary(s, date(2026, 12, 11), "test")
+    # 2025-11-01 超過一年，不算；一年內最高是 2026-07-01 的 28000
+    assert out["high_1y"] == 28000.0
+    assert out["high_date"] == "2026-07-01"
+    assert out["close"] == 23800.0
+    assert out["dd_pct"] == -15.0
+
+
+def test_index_summary_empty():
+    assert data.index_summary(None, date(2026, 12, 11)) is None
+    assert data.index_summary(pd.Series(dtype=float), date(2026, 12, 11)) is None
+
+
+def test_build_update_marks_nominee_and_rounds():
+    rows = [{"id": "0056", "name": "元大高股息", "shares": 1700.0, "cost": 76543.6, "nominee": False},
+            {"id": "9999", "name": "測試", "shares": 100.0, "cost": 1000.0, "nominee": True}]
+    u = finance_sync.build_update(rows, "2026-12-11", "永豐")
+    op = u["ops"][0]
+    assert op["op"] == "sync" and op["path"] == "holdings" and op["key"] == "id"
+    assert op["values"][0] == {"id": "0056", "name": "元大高股息", "shares": 1700, "cost": 76544, "syncAt": "2026-12-11"}
+    assert op["values"][1]["kind"] == "借名"
+    assert "2 檔" in u["summary"]
+
+
+def test_push_skips_without_rows():
+    assert finance_sync.push([], "2026-12-11", "永豐") is False
