@@ -1,7 +1,8 @@
 // 財務規劃台「更新信箱」：用平台公開的公鑰加密一筆更新，放進 docs/finance/inbox.json。
 // 加密的人（例如 Claude）看不到平台資料，也不需要密碼；只有平台解鎖後才打得開、自動套用。
 //
-//   加一筆：node tools/finance_inbox.mjs add 更新.json [docs/finance/vault.json] [docs/finance/inbox.json]
+//   加一筆：node tools/finance_inbox.mjs add 更新.json [docs/finance/vault.json] [docs/finance/inbox.json] [--kind 類別 [--replace]]
+//           --kind 會以明文標在這筆外面（例如 holdings）；加 --replace 會先刪掉同類別的舊筆（每天的持股同步只留最新一筆）
 //   列出：  node tools/finance_inbox.mjs list [docs/finance/inbox.json]
 //   清掉：  node tools/finance_inbox.mjs prune 保留筆數 [docs/finance/inbox.json]
 //
@@ -12,8 +13,10 @@
 //       { "op": "upsert", "path": "monthly",  "key": "month", "value": { "month": "2026-11", "income": 86083, ... } },
 //       { "op": "set",    "path": "policy.value", "value": 3993962 },
 //       { "op": "remove", "path": "holdings", "key": "id", "match": "3501" },
-//       { "op": "push",   "path": "actions",  "value": { "done": false, "when": "2026/12", "text": "…" } } ] }
+//       { "op": "push",   "path": "actions",  "value": { "done": false, "when": "2026/12", "text": "…" } },
+//       { "op": "sync",   "path": "holdings", "key": "id", "values": [ { "id": "0056", "shares": 1000, "cost": 36000 } ] } ] }
 // upsert 只覆蓋 value 裡有的欄位，其他欄位（例如你在網頁上寫的備註）保留。
+// sync：values 逐筆 upsert（標上 src:"同步"）；以前同步進來、這次沒有的，股數改成 0（當成已賣出）。
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { webcrypto as crypto, randomBytes } from "node:crypto";
 
@@ -40,12 +43,20 @@ export async function sealItem(pubJwk, update) {
 async function main() {
   const [, , mode, ...args] = process.argv;
   if (mode === "add") {
-    const [src, vaultPath = "docs/finance/vault.json", boxPath = "docs/finance/inbox.json"] = args;
+    const flags = {}, pos = [];
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "--kind") flags.kind = args[++i];
+      else if (args[i] === "--replace") flags.replace = true;
+      else pos.push(args[i]);
+    }
+    const [src, vaultPath = "docs/finance/vault.json", boxPath = "docs/finance/inbox.json"] = pos;
     if (!src) throw new Error("用法：node tools/finance_inbox.mjs add 更新.json");
     const vault = JSON.parse(readFileSync(vaultPath, "utf8"));
     if (!vault.pub) throw new Error("vault.json 還沒有公開鎖（pub）：請先在平台解鎖一次並按「儲存」");
     const item = await sealItem(vault.pub, JSON.parse(readFileSync(src, "utf8")));
+    if (flags.kind) item.kind = flags.kind;
     const box = loadBox(boxPath);
+    if (flags.kind && flags.replace) box.items = box.items.filter((it) => it.kind !== flags.kind);
     box.items.push(item);
     saveBox(boxPath, box);
     console.log(`已加入 ${item.id} → ${boxPath}（共 ${box.items.length} 筆）`);
