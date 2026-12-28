@@ -521,3 +521,28 @@ def test_sec_parse_and_title(monkeypatch):
     assert analysts.sec_title("https://x") == "TSMC Reports October 2026 Revenue"
     assert out["filings"][0]["hint"] == "營收公告"
     assert analysts.sec_filings("2317", _date(2026, 11, 15)) is None
+
+
+# ---------------------------------------------------------------- 借名登記（國巨）
+def test_nominee_shown_but_not_counted(monkeypatch):
+    from stockapp import broker
+    monkeypatch.delenv("HOLDINGS", raising=False)
+    hs = [holdings.Holding("2317", 1000, 200000, None, None),
+          holdings.Holding("2327", 20, 18000, None, None, nominee=True)]
+    pf = holdings.portfolio(hs, {"2317": 250, "2327": 374}, {"2317": "鴻海", "2327": "國巨"})
+    by = {r["id"]: r for r in pf["rows"]}
+    assert by["2327"]["nominee"] and by["2327"]["weight"] is None
+    assert by["2317"]["weight"] == 100
+    assert pf["total_value"] == 250000 and pf["total_pl_pct"] == 25
+    assert pf["rows"][-1]["id"] == "2327"                   # 借名排最後
+    pv = holdings.public_view(pf)
+    assert [r["nominee"] for r in pv["rows"]] == [False, True]
+    assert "借名登記" in holdings.summary_text(pf)
+    # 永豐庫存同步：國巨預設就是借名，照樣列出但標記
+    out, notes = broker.merge(hs[:1], {"2317": (1000.0, 200000.0), "2327": (20.0, 18000.0)},
+                              set(), holdings.nominee_ids())
+    by = {h.id: h for h in out}
+    assert by["2327"].nominee and not by["2317"].nominee and not notes
+    monkeypatch.setenv("HOLDINGS", "holdings:\n  - {id: '2327', shares: 20, cost: 1}\nnominee: ['1234']")
+    assert holdings.nominee_ids() == {"2327", "1234"}
+    assert holdings.load()[0].nominee

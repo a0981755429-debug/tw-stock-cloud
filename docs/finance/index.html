@@ -108,6 +108,14 @@ ul.notes li{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .lines div.tot{border-top:1px solid var(--line);padding-top:4px;font-weight:600}
 .lines span:last-child{font-family:var(--num);white-space:nowrap}
 svg{display:block;width:100%;height:auto}
+.cv{position:relative;height:240px}.cv.tall{height:280px}
+.cv canvas{max-width:100%}
+#ec,#ec .ec{--ec-bg-color:var(--card);--ec-text-color:var(--ink);--ec-border-color:var(--line);--ec-button-bg-color:var(--card);--ec-button-border-color:var(--line);--ec-button-text-color:var(--ink);--ec-button-active-bg-color:var(--ink);--ec-button-active-border-color:var(--ink);--ec-button-active-text-color:var(--bg);--ec-today-bg-color:var(--accent-soft);--ec-popup-bg-color:var(--card);--ec-highlight-color:var(--chip);font-size:13px}
+#ec .ec-toolbar{flex-wrap:wrap;gap:6px}
+#ec .ec-title{font-size:16px}
+#ec .ec-event{cursor:pointer;font-size:12px}
+.calDetail{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+td.in{color:var(--good)} td.out{color:var(--bad)}
 svg text{fill:var(--muted);font-size:11px;font-family:var(--num)}
 .empty{color:var(--muted);padding:12px 0}
 #lock{min-height:100vh;display:grid;place-items:center;padding:16px}
@@ -178,10 +186,41 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
   <div class="card">
     <h2>長期預測</h2>
     <p class="hint">三種情境。生活費和一次性支出每年漲 <span id="inflTxt"></span>%，薪資不調；保單撥回照模型逐年減少；預備金沒到門檻前定期定額先改存現金。</p>
-    <div class="form" style="margin-bottom:10px"><label>維熹（待賣）怎麼算<select data-set="saleScenario"><option value="keep">還沒賣：維持原股</option><option value="ef">賣掉補預備金</option><option value="half">一半預備金、一半高股息</option><option value="div">賣掉換高股息</option></select></label></div>
+    <div class="form" style="margin-bottom:10px"><label>待賣持股怎麼算<select data-set="saleScenario"><option value="keep">還沒賣：維持原股</option><option value="ef">賣掉補預備金</option><option value="half">一半預備金、一半高股息</option><option value="div">賣掉換高股息</option></select></label></div>
     <div class="tbl"><table id="scnTbl"></table></div>
     <h3>基本情境：年底金額</h3>
     <div id="projChart"></div><div class="legend"><span><i style="background:var(--save)"></i>現金（預備金＋多的存款；負數＝資金缺口）</span><span><i style="background:var(--pay)"></i>還款備援</span><span><i style="background:var(--stock)"></i>高股息市值</span></div>
+  </div>
+</section>
+
+<section id="p-dash" hidden>
+  <div class="kpis" id="dashKpis"></div>
+  <div class="grid">
+    <div class="card"><h2>資產組成</h2><p class="hint">不含房子；借名登記的持股不計入。</p><div class="cv"><canvas id="cAssets" role="img" aria-label="資產組成"></canvas></div></div>
+    <div class="card"><h2>目標達成</h2><p class="hint">超過 100% 以 100% 顯示，滑過看實際數字。</p><div class="cv"><canvas id="cGoals" role="img" aria-label="目標達成"></canvas></div></div>
+  </div>
+  <div class="card"><h2>每月收入與支出</h2><p class="hint">淡色是「估算／待分類」的月份。</p><div class="cv tall"><canvas id="cMonthly" role="img" aria-label="每月收支"></canvas></div></div>
+  <div class="grid">
+    <div class="card"><h2>未來 12 個月配息</h2><p class="hint">依「投資」分頁的每次配息與發放月估算，虛線是月領目標。</p><div class="cv"><canvas id="cDiv" role="img" aria-label="未來 12 個月配息"></canvas></div></div>
+    <div class="card"><h2>淨值走勢</h2><p class="hint">取自「資產」分頁的每月快照。</p><div class="cv"><canvas id="cNet" role="img" aria-label="淨值走勢"></canvas></div><p class="empty" id="cNetEmpty" hidden></p></div>
+  </div>
+  <div class="card"><h2>貸款餘額（未來 10 年）</h2><p class="hint">每年年底的餘額，照目前的利率與年限試算。</p><div class="cv"><canvas id="cLoan" role="img" aria-label="貸款餘額"></canvas></div></div>
+</section>
+
+<section id="p-cal" hidden>
+  <div class="kpis" id="calKpis"></div>
+  <div class="card">
+    <h2>財務行事曆</h2>
+    <p class="hint">貸款扣款、配息（除息／入帳）、寬限期與到期、月初提醒、實行步驟會自動帶入；帳單、薪資等固定日期在下面「自訂固定日期」改。點事件看細節。</p>
+    <div class="legend" id="calLegend"></div>
+    <div id="ec" style="margin-top:10px"></div>
+    <div class="calDetail" id="calDetail" hidden></div>
+  </div>
+  <div class="card"><h2>未來 30 天的錢</h2><div class="tbl"><table id="calList"></table></div></div>
+  <div class="card"><h2>自訂固定日期</h2>
+    <p class="hint">重複「每月」填幾號（例如 10）、「每年」填月-日（例如 11-17）、「單次」填完整日期（例如 2027-01-15）。金額空白時：薪資帶「規劃假設」的月實領、保單撥回帶模型估算、跟「固定支出」同名的項目帶那裡的金額，其餘只提醒不算錢。遇假日銀行通常順延，這裡不自動調整。</p>
+    <div class="form" style="margin-bottom:10px"><label>貸款扣款日（每月幾號）<input class="num" type="number" min="1" max="31" step="1" data-set="loanDay"></label></div>
+    <div class="tbl"><table id="t-events"></table></div><div class="row edonly"><button class="btn" data-add="events">新增日期</button></div>
   </div>
 </section>
 
@@ -200,6 +239,7 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
 <section id="p-invest" hidden>
   <div class="kpis" id="invKpis"></div>
   <div class="card"><h2>持股與目標比例</h2><p class="hint">現價每天盤後從「我的台股」帶入（也可以自己填）。目標 % 合計要是 100%；新的錢先買比例最低的那檔，不賣股調整。</p><div class="tbl"><table id="t-holdings"></table></div><div class="row edonly"><button class="btn" data-add="holdings">新增持股</button></div><ul class="notes" id="invNotes"></ul></div>
+  <div class="card"><h2>個股規則</h2><p class="hint">每檔個股的占比上限、跌破價、月營收年增下限。平台每天對照「我的台股」帶入的收盤價和月營收，觸發就在這裡和總覽提醒。規則跟其他資料一起加密，不放在公開程式裡。</p><div class="tbl"><table id="t-rules"></table></div><div class="row edonly"><button class="btn" data-add="rules">新增規則</button></div></div>
   <div class="card"><h2>全年配息折算月均</h2><p class="hint">配息一年 4 次，不是每月固定入帳；這裡是把一年配息平均到 12 個月。</p><div class="form" style="margin-bottom:10px"><label>規劃殖利率 %<input class="num" type="number" step="0.5" data-set="divYield"></label><label>目標（全年折算月均）<input class="num" type="number" step="1000" data-set="divGoal"></label></div><div class="tbl"><table id="divSum"></table></div></div>
   <div class="card"><h2>未來 12 個月配息估計</h2><p class="hint">每格是「每股配息 × 股數」：有填每次配息就用它（依最近一次／已公告推估），沒有就用近四季平均。單次給付達 2 萬元會被扣 2.11% 補充保費；實際只對收益分配中的股利所得部分扣，下面是上限估計。</p><div class="tbl"><table id="divCal"></table></div></div>
 </section>
@@ -216,16 +256,18 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
     <label>每月存還款專戶<input class="num" type="number" step="500" data-set="saveM"></label>
     <label>警戒線（基本情境 %）<input class="num" type="number" step="5" data-set="warnPct"></label></div></details>
     <div class="tbl" style="margin-top:10px"><table id="polTbl"></table></div><ul class="notes" id="polNotes"></ul></div>
+  <div class="card"><h2>保單撥回：實際與模型</h2><p class="hint">撥回是月配，金額看實際入帳。取自「收支」的「保單撥回實際」欄。</p><div class="tbl"><table id="payoutTbl"></table></div><ul class="notes" id="payoutNotes"></ul></div>
   <div class="card"><h2>每季檢查（2、5、8、11 月）</h2><p class="hint">到保戶天地查保單帳戶價值，連同還款專戶、還款備援填進來。離到期越近越要看實際可還的金額。</p><div class="tbl"><table id="t-checks"></table></div><div class="row edonly"><button class="btn" data-add="checks">新增檢查</button></div></div>
   <div class="card"><h2>連結標的 <span id="fundTag"></span></h2><p class="hint">四檔都填了「目前價值」才會取代模型估算；首次配置金額不是現值。</p><div class="tbl"><table id="t-funds"></table></div></div>
 </section>
 
 <section id="p-loans" hidden>
-  <div class="card"><h2>貸款（永豐三段）</h2><p class="hint">③是理財型，利息照「已動用」金額和實際天數算，未動用不計息。</p><div class="tbl"><table id="t-loans"></table></div><ul class="notes" id="loanNotes"></ul></div>
+  <div class="card"><h2>③加碼守門 <span id="l3Tag"></span></h2><p class="hint">你同意的規則：加權指數距一年高點跌超過門檻、③扣掉保留額度後還有錢、預備金先到門檻，三項都過才可以動用③加碼，而且只買 ETF。門檻在「設定」改。</p><ul class="notes" id="l3Checks"></ul></div>
+  <div class="card"><h2>貸款</h2><p class="hint">③是理財型，利息照「已動用」金額和實際天數算，未動用不計息。</p><div class="tbl"><table id="t-loans"></table></div><ul class="notes" id="loanNotes"></ul></div>
   <div class="card"><h2>每月貸款時間軸</h2><div id="loanChart"></div><div class="legend" id="loanLegend"></div></div>
   <div class="card"><h2>提前還款試算</h2><p class="hint">從這個月開始算。房貸提前還本可以選「縮短年限」（月付不變、早點還完，省最多利息）或「降低月付」（年限不變、每月少繳）。③理財型平常只繳息，多還的錢直接降低動用金額和利息。</p>
     <div class="form"><label>貸款<select id="simLoan"></select></label><label>每月多繳<input id="simExtra" class="num" type="number" step="1000" min="0" value="0"></label><label>一次還本<input id="simLump" class="num" type="number" step="10000" min="0" value="0"></label><label>一次還本的月份<input id="simLumpM" type="month"></label><label>房貸還本後<select id="simMode"><option value="short">縮短年限</option><option value="lower">降低月付</option></select></label></div>
-    <div class="row" style="margin:10px 0 0"><span class="st">快速帶入：</span><button class="btn sm" data-sim="acct">還款專戶每月 11,500 直接還③</button><button class="btn sm" data-sim="bonus">年終 10 萬還③</button><button class="btn sm" data-sim="reset">清除</button></div>
+    <div class="row" style="margin:10px 0 0"><span class="st">快速帶入：</span><button class="btn sm" data-sim="acct">還款專戶每月金額直接還③</button><button class="btn sm" data-sim="bonus">年終 10 萬還③</button><button class="btn sm" data-sim="reset">清除</button></div>
     <div class="tbl" style="margin-top:12px"><table id="simTbl"></table></div>
     <div id="simChart"></div><div class="legend"><span><i style="background:var(--flex)"></i>照原本的餘額</span><span><i style="background:var(--accent)"></i>提前還款後的餘額</span></div>
     <ul class="notes" id="simOut"></ul>
@@ -234,8 +276,9 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
 </section>
 
 <section id="p-monthly" hidden>
-  <div class="card"><h2>每月收入與支出</h2><div id="monChart"></div><div class="legend"><span><i style="background:var(--pay)"></i>固定（含貸款）</span><span><i style="background:var(--live)"></i>生活</span><span><i style="background:var(--bad)"></i>一次性</span><span><i style="background:var(--ink)"></i>收入</span></div><ul class="notes" id="monNotes"></ul></div>
-  <div class="card"><h2>每月收支</h2><p class="hint">狀態：「已核對」才算進平均。提款不一定是消費、自己帳戶互轉不是支出、買股和貸款本金另外記。</p><div class="tbl"><table id="t-monthly"></table></div><div class="row edonly"><button class="btn" data-add="monthly">新增月份</button></div></div>
+  <div class="card"><h2>每月收入與支出</h2><div id="monChart"></div><div class="legend"><span><i style="background:var(--pay)"></i>固定（含貸款）</span><span><i style="background:var(--live)"></i>生活</span><span><i style="background:var(--bad)"></i>一次性</span><span><i style="background:var(--flex)"></i>預支／代墊</span><span><i style="background:var(--ink)"></i>收入</span></div><ul class="notes" id="monNotes"></ul></div>
+  <div class="card"><h2>每月收支</h2><p class="hint">狀態：「已核對」才算進平均。提款不一定是消費、自己帳戶互轉不是支出、買股和貸款本金另外記。「其中超勤」是收入裡的超勤加班費；「保單撥回實際」填當月實際入帳（已含在收入裡）；「預支／代墊」是先墊、之後會拿回或扣回的錢，算在結餘裡，「日常結餘」不含一次性和預支。</p><div class="tbl"><table id="t-monthly"></table></div><div class="row edonly"><button class="btn" data-add="monthly">新增月份</button></div></div>
+  <div class="card"><h2>每月存預備金與買股</h2><p class="hint">月份跟上面「每月收支」同一列，新增月份在上面加。「其中用③」是用理財型額度買的金額，「其中個股」是買 ETF 以外的金額。檢查欄會對照「設定」的每月存預備金目標和③加碼規則。</p><div class="tbl"><table id="t-monInv"></table></div></div>
   <div class="card"><h2>每月固定支出（不含貸款）</h2><p class="hint">資金分配表的「繳」會自動帶入這裡的合計。</p><div class="tbl"><table id="t-fixed"></table></div><div class="row edonly"><button class="btn" data-add="fixed">新增項目</button></div></div>
 </section>
 
@@ -271,10 +314,17 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
     <label>配息開始再投入（預備金達）<input class="num" type="number" step="10000" data-set="reinvestStartEf"></label>
     <label>定期定額開始（預備金達）<input class="num" type="number" step="10000" data-set="investStartEf"></label>
     <label>預備金目標<input class="num" type="number" step="10000" data-set="efTarget"></label>
-    <label>2029/11 起預備金目標<input class="num" type="number" step="10000" data-set="efTarget2"></label>
+    <label>寬限期結束起預備金目標<input class="num" type="number" step="10000" data-set="efTarget2"></label>
     <label>還款備援目標<input class="num" type="number" step="10000" data-set="resTarget"></label>
+    <label>每月存預備金<input class="num" type="number" step="1000" data-set="efMonthly"></label>
     <label>還款專戶記帳方式<select data-set="acctMode"><option>獨立帳戶</option><option>抵③</option></select></label>
-  </div><p class="st" style="margin:8px 0 0">「獨立帳戶」：專戶算現金資產、③動用不變。「抵③」：每月 11,500 直接還③，③動用和利息跟著減少，專戶不再另算資產。跟永豐確認存入是否自動沖還後再選。</p></div>
+  </div><p class="st" style="margin:8px 0 0">「獨立帳戶」：專戶算現金資產、③動用不變。「抵③」：每月存還款專戶的錢直接還③，③動用和利息跟著減少，專戶不再另算資產。跟銀行確認存入是否自動沖還後再選。</p></div>
+  <div class="card"><h2>③加碼規則</h2><div class="form">
+    <label>加權指數距一年高點跌超過（%）<input class="num" type="number" step="1" data-set="l3DD"></label>
+    <label>每次最多<input class="num" type="number" step="10000" data-set="l3Each"></label>
+    <label>③至少保留<input class="num" type="number" step="10000" data-set="l3Keep"></label>
+    <label>預備金先到<input class="num" type="number" step="10000" data-set="l3Ef"></label>
+  </div><p class="st" style="margin:8px 0 0">四項都照你同意的規則預設。只買 ETF，不買個股。「貸款」分頁和總覽會顯示現在能不能動用。</p></div>
   <div class="card"><h2>儲存到 GitHub</h2>
     <p class="hint">按「儲存」會把加密後的資料寫回 <code>docs/finance/vault.json</code>。需要一把只能寫這個 repo 的金鑰（只存在這台裝置）：GitHub › Settings › Developer settings › Fine-grained tokens，Repository access 只勾 tw-stock-cloud，Permissions › Contents 選 Read and write。沒有金鑰的話，按儲存會下載 vault.json（其他裝置不會更新）。</p>
     <div class="form"><label>Repo<input id="repoIn" placeholder="帳號/repo"></label><label>GitHub 金鑰<input id="tokIn" type="password" placeholder="github_pat_…" autocomplete="off"></label></div>
@@ -285,12 +335,19 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
     <div class="row"><button class="btn" id="pwChange">變更密碼</button><span class="st" id="pwSt"></span></div>
     <div class="row"><button class="btn" id="exportJson">下載明文 JSON（自己保存）</button><label class="btn">匯入 JSON<input type="file" id="importJson" accept=".json" hidden></label></div>
   </div>
+  <div class="card"><h2>更新信箱（Claude 自動更新）</h2>
+    <p class="hint">Claude 每月整理好的數字，會用這裡的「公開鎖」加密後放進 <code>docs/finance/inbox.json</code>。只有你的平台（用你的密碼解開後）打得開；Claude 看不到你的資料，也不需要你的密碼。你打開平台時會自動套用新的更新，看過沒問題按「儲存」。</p>
+    <p class="st" id="inboxSt"></p>
+  </div>
 </section>
 
 </main>
 </div>
 <div id="toast" hidden></div>
 
+<link rel="stylesheet" href="vendor/event-calendar.min.css">
+<script src="vendor/chart.umd.min.js"></script>
+<script src="vendor/event-calendar.min.js"></script>
 <script>
 "use strict";
 /* ========== 小工具 ========== */
@@ -307,7 +364,7 @@ const CATS=['繳','生活','存','股票'];
 const note=(c,t)=>`<li><span class="pill ${c}">${c==='good'?'OK':c==='warn'?'注意':'提醒'}</span><span>${t}</span></li>`;
 const tagOf=s=>s==='估算'?'<span class="tag est">估算</span>':s==='待核對'||s==='待分類'?`<span class="tag chk">${s}</span>`:s?`<span class="tag">${s}</span>`:'';
 
-let D=null, KEY=null, SALT=null, ITER=310000, PRICES={}, PRICE_DATE='', dirty=false, VAULT=null;
+let D=null, KEY=null, SALT=null, ITER=310000, PRICES={}, DIVS={}, REV={}, INDEX=null, PORT_NOM=new Set(), PRICE_DATE='', dirty=false, VAULT=null;
 const S=()=>D.settings;
 
 /* ========== 加密與載入 ========== */
@@ -320,12 +377,68 @@ async function derive(pass,salt,iter,extractable){
 async function decryptVault(v,key){ const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(v.iv)},key,unb64(v.ct)); return JSON.parse(new TextDecoder().decode(pt)); }
 async function encryptData(){ const iv=crypto.getRandomValues(new Uint8Array(12));
   const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},KEY,new TextEncoder().encode(JSON.stringify(D))));
-  return {v:1,kdf:'PBKDF2-SHA256',iter:ITER,salt:b64(SALT),iv:b64(iv),ct:b64(ct)}; }
+  const out={v:1,kdf:'PBKDF2-SHA256',iter:ITER,salt:b64(SALT),iv:b64(iv),ct:b64(ct)}; if(D.inboxKey&&D.inboxKey.pub) out.pub=D.inboxKey.pub; return out; }
 const ls={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
+
+/* ========== 更新信箱：Claude 用公鑰加密的更新，打開平台時自動套用 ==========
+   金鑰：ECDH P-256。私鑰只存在加密的資料裡（D.inboxKey.priv），公鑰隨 vault.json 公開（pub 欄位）。
+   inbox.json：{v:1,items:[{id,created,epk,iv,ct}]}；每筆用一次性金鑰 ECDH → AES-GCM 加密，
+   內容是 {summary, ops:[{op:'set'|'push'|'upsert'|'remove'|'sync', path, key?, match?, value?, values?}]}。
+   sync：values 逐筆 upsert 並標 src:'同步'；以前同步進來、這次沒有的，股數改成 0（每天盤後從券商帶入持股用）。
+   已套用的 id 記在 D.inboxApplied，不會重複套用。 */
+const EC={name:'ECDH',namedCurve:'P-256'};
+async function ensureInboxKey(){
+  if(D.inboxKey&&D.inboxKey.priv&&D.inboxKey.pub) return false;
+  const kp=await crypto.subtle.generateKey(EC,true,['deriveKey']);
+  D.inboxKey={pub:await crypto.subtle.exportKey('jwk',kp.publicKey),priv:await crypto.subtle.exportKey('jwk',kp.privateKey),created:new Date().toISOString().slice(0,10)};
+  return true;
+}
+async function openInboxItem(it){
+  const priv=await crypto.subtle.importKey('jwk',D.inboxKey.priv,EC,false,['deriveKey']);
+  const eph=await crypto.subtle.importKey('jwk',it.epk,EC,false,[]);
+  const k=await crypto.subtle.deriveKey({name:'ECDH',public:eph},priv,{name:'AES-GCM',length:256},false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(it.iv)},k,unb64(it.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const getPath=(o,p)=>p?p.split('.').reduce((a,k)=>a==null?a:a[k],o):o;
+function applyOps(ops){
+  let n=0;
+  for(const o of ops||[]){
+    const parts=String(o.path||'').split('.');
+    if(parts.some(k=>!k||k==='__proto__'||k==='constructor'||k==='prototype')) continue;   // 擋原型污染
+    const last=parts.pop(); const parent=getPath(D,parts.join('.'));
+    if(parent==null||typeof parent!=='object') continue;
+    if(o.op==='set'){ parent[last]=o.value; n++; }
+    else if(o.op==='push'){ if(!Array.isArray(parent[last])) parent[last]=[]; parent[last].push(o.value); n++; }
+    else if(o.op==='upsert'&&o.key&&o.value){ if(!Array.isArray(parent[last])) parent[last]=[]; const arr=parent[last];
+      const i=arr.findIndex(x=>x&&x[o.key]===o.value[o.key]); if(i>=0) arr[i]={...arr[i],...o.value}; else arr.push(o.value); n++; }
+    else if(o.op==='sync'&&o.key&&Array.isArray(o.values)){ if(!Array.isArray(parent[last])) parent[last]=[]; const arr=parent[last], seen=new Set(), K=o.key, blank=(SCH[last]&&SCH[last].blank)||{};
+      o.values.forEach(v=>{ if(!v||typeof v!=='object'||v[K]==null) return; const id=String(v[K]); seen.add(id); const nv={...v,src:'同步'}, i=arr.findIndex(x=>x&&String(x[K])===id);
+        if(i>=0) arr[i]={...arr[i],...nv}; else arr.push({...structuredClone(blank),...nv}); });
+      arr.forEach(x=>{ if(x&&x.src==='同步'&&!seen.has(String(x[K]))) x.shares=0; }); n++; }
+    else if(o.op==='remove'&&o.key){ const arr=parent[last]; if(Array.isArray(arr)){ const i=arr.findIndex(x=>x&&x[o.key]===o.match); if(i>=0){ arr.splice(i,1); n++; } } }
+  }
+  return n;
+}
+async function applyInbox(){
+  if(!D.inboxKey||!D.inboxKey.priv) return '';
+  let box; try{ const r=await fetch('inbox.json',{cache:'no-store'}); if(!r.ok) return ''; box=await r.json(); }catch{ return ''; }
+  D.inboxApplied=D.inboxApplied||[]; const done=[], bad=[];
+  for(const it of (box.items||[])){
+    if(!it||!it.id||D.inboxApplied.includes(it.id)) continue;
+    try{ const u=await openInboxItem(it); applyOps(u.ops); D.inboxApplied.push(it.id); done.push(u.summary||it.id); }
+    catch{ bad.push(it.id); }
+  }
+  const live=new Set((box.items||[]).map(it=>it&&it.id)); D.inboxApplied=D.inboxApplied.filter(id=>live.has(id));
+  let m=done.length?`已自動套用 ${done.length} 筆 Claude 的更新：${done.join('；')}。看過沒問題按「儲存」同步到 GitHub。`:'';
+  if(bad.length) m+=(m?' ':'')+`有 ${bad.length} 筆更新打不開（可能是用舊的公開鎖加密），已略過。`;
+  return m;
+}
 
 async function boot(){
   try{ VAULT=await (await fetch('vault.json',{cache:'no-store'})).json(); }catch{ $('#pwerr').textContent='讀不到資料檔 vault.json。'; return; }
-  try{ const q=await (await fetch('../data.json',{cache:'no-store'})).json(); (q.stocks||[]).forEach(s=>PRICES[s.id]=s.close); PRICE_DATE=q.updated_at||''; }catch{}
+  try{ const q=await (await fetch('../data.json',{cache:'no-store'})).json(); (q.stocks||[]).forEach(s=>{ PRICES[s.id]=s.close; DIVS[s.id]=s.dividends||[]; REV[s.id]=(s.fundamentals&&s.fundamentals.revenue)||[]; }); PRICE_DATE=q.updated_at||''; INDEX=q.index||null;
+    ((q.portfolio&&q.portfolio.rows)||[]).forEach(r=>{ if(r&&r.nominee) PORT_NOM.add(String(r.id)); }); }catch{}
   const saved=ls.get('fin.key');
   if(saved){ try{ const o=JSON.parse(saved); if(o.salt===VAULT.salt){ const k=await crypto.subtle.importKey('jwk',o.jwk,{name:'AES-GCM'},true,['encrypt','decrypt']); await unlockWith(k); return; } }catch{} }
   $('#pw').focus();
@@ -336,6 +449,8 @@ async function unlockWith(key){
   const draft=ls.get('fin.draft');
   if(draft){ try{ const dv=JSON.parse(draft); if(dv.salt===VAULT.salt){ const dd=await decryptVault(dv,key); if((dd.savedAt||'')>(data.savedAt||'')){ data=dd; dirty=true; msg='這台裝置上有還沒同步的修改（本機草稿），已經載入。按「儲存」同步到 GitHub。'; } } }catch{} }
   D=data; if(migrate()){ dirty=true; msg='已套用新版計算與規劃結構（自動帶入貸款、現金門檻、資料狀態）。確認沒問題後按「儲存」同步到 GitHub。'; }
+  try{ if(await ensureInboxKey()){ dirty=true; msg=(msg?msg+' ':'')+'已建立「更新信箱」金鑰：按一次「儲存」後，Claude 就能把每月更新直接送進平台。'; }
+    const im=await applyInbox(); if(im){ dirty=true; msg=(msg?msg+' ':'')+im; } }catch(e){ console.warn('更新信箱失敗',e); }
   $('#lock').hidden=true; $('#app').hidden=false;
   buildNav(); showTab(ls.get('fin.tab')||'overview'); renderAll(); setDirty(dirty,dirty?'draft':''); showBanner(msg);
 }
@@ -351,30 +466,21 @@ function showBanner(t){ const b=$('#banner'); b.textContent=t; b.hidden=!t; }
 /* ========== 資料版本升級 ========== */
 function migrate(){
   const d=D; let changed=false;
-  ['monthly','fixed','assets','loans','holdings','actions','sources','checks','phases','annual','upcoming','snapshots'].forEach(k=>d[k]=d[k]||[]);
+  ['monthly','fixed','assets','loans','holdings','actions','sources','checks','phases','annual','upcoming','snapshots','rules'].forEach(k=>d[k]=d[k]||[]);
+  if(!Array.isArray(d.events)){ d.events=structuredClone(EVENT_SEED); changed=true; }
   d.policy=d.policy||{funds:[]};
   const toObj=i=>Array.isArray(i)?{cat:i[0],name:i[1],amount:i[2]}:i;
   d.phases.forEach(p=>p.items=p.items.map(toObj)); d.annual.forEach(p=>p.items=p.items.map(toObj));
-  const def={inflation:2,buffer1:200000,reinvestStartEf:200000,investStartEf:400000,acctMode:'獨立帳戶',saleScenario:'div',efTarget:500000,efTarget2:600000,resTarget:400000,divYield:8,divGoal:10000,oneoffYear:120000,bonusYear:192000,polFee:150,acctRate:1.5,warnPct:85};
+  const def={inflation:2,buffer1:200000,reinvestStartEf:200000,investStartEf:400000,acctMode:'獨立帳戶',saleScenario:'div',efTarget:500000,efTarget2:600000,resTarget:400000,divYield:8,divGoal:10000,oneoffYear:120000,bonusYear:192000,polFee:150,acctRate:1.5,warnPct:85,loanDay:22,efMonthly:15000,l3DD:15,l3Each:50000,l3Keep:50000,l3Ef:100000};
   for(const k in def) if(d.settings[k]==null){ d.settings[k]=def[k]; changed=true; }
   if((d.schema||1)<2){
     d.phases.forEach(p=>{ p.items=p.items.filter(i=>i.cat!=='繳');
       p.items.forEach(i=>{ if(i.cat==='存'&&/預備金|彈性/.test(i.name)){ i.auto='rest'; i.name='緊急預備金（補差額）'; i.amount=null; } if(i.cat==='股票') i.cond='invest'; });
       if(!p.items.some(i=>i.auto==='rest')) p.items.push({cat:'存',name:'緊急預備金（補差額）',auto:'rest',amount:null}); });
     d.annual.forEach(a=>a.items.forEach(i=>{ if(i.cat==='股票') i.cond='invest'; }));
-    const NOTES=['先把現金存回來：20 萬緩衝 → 40 萬；配息也先存預備金。','預備金達 40 萬才開始高股息每月 1 萬（先補 0056、00919），還款備援每月 6,000；未達前股票那筆先存預備金。','①開始還本，月付多約 1.4 萬；只靠薪資幾乎沒有結餘，要靠撥回和年終。','③還清、保單結束撥回；每月約 1 萬定期定額高股息。'];
-    d.phases.forEach((p,i)=>{ if(NOTES[i]) p.note=NOTES[i]; });
     d.holdings.forEach(h=>{ if(h.target!=null&&h.target<=1) h.target=Math.round(h.target*100); });
     d.monthly.forEach(r=>{ if(!r.status) r.status=/未辨識|待確認/.test(r.note||'')?'待分類':/估|提款|代償|轉/.test(r.note||'')?'估算':'已核對'; });
     d.assets.forEach(a=>{ if(!a.status) a.status=/待確認/.test(a.note||'')?'待核對':a.kind==='房屋'?'估算':'實際'; });
-    const A=d.actions;
-    A.forEach(a=>{ if(/^2027\/05/.test(a.when)&&/高股息每月 1 萬/.test(a.text)){ a.when='預備金達 40 萬起'; a.text='高股息每月 1 萬（先補 0056、00919），還款備援每月 6,000；未達前這些錢先存預備金。配息在預備金達 20 萬後再投入'; }
-      if(a.when==='每年 11 月'){ a.when='每季（2、5、8、11 月）'; a.text='記保單實際價值、專戶、備援；照「保單」分頁算出的每月補足金額調整專戶；高股息只用新錢調比例'; }
-      if(/^2026\/11–2027\/04/.test(a.when)) { a.when='現在起'; a.text='一般月份結餘全部存預備金：先衝 20 萬緩衝，再到 40～50 萬'; } });
-    const add=[{when:'2026/11',text:'核對現金、信用卡與本月待扣款（填在總覽「待扣款」），扣款金額先留足；停止擴大借款投資、不做質押',area:'收支'},
-      {when:'2026/11',text:'確認永豐外幣 36,810 的幣別、來源（是否保單撥回）、有沒有其他用途',area:'資產'},
-      {when:'2026/11',text:'到保戶天地查四檔標的實際價值，填進「保單」分頁的連結標的',area:'保單'}];
-    A.unshift(...add.map(x=>({done:false,...x})));
     d.schema=2; changed=true;
   }
   return changed;
@@ -409,12 +515,19 @@ const pmt=(P,i,n)=>i===0?P/n:P*i/(1-Math.pow(1+i,-n));
 const loanStart=l=>ym(l.start||S().start);
 const isBullet=l=>l.kind==='理財型'||l.kind==='到期還本';
 const drawnOf=l=>l.drawn??l.principal;
+// 只繳息的月份（寬限期、理財型）照實際天數算：餘額 × 年利率 ÷ 365 × 上一期天數（上個月扣款日到這個月扣款日）
+const dayInt=(bal,l,t)=>bal*(l.rate||0)/100/365*dim(t-1);
 function loanPayAt(l,t,drawn){
   const st=loanStart(l), m=t-st+1, i=(l.rate||0)/1200; if(m<1) return 0;
-  if(isBullet(l)) return m<=(l.years||0)*12?Math.max(0,drawn??drawnOf(l))*i:0;
+  if(isBullet(l)) return m<=(l.years||0)*12?dayInt(Math.max(0,drawn??drawnOf(l)),l,t):0;
   const g=(l.grace||0)*12, n=(l.years||0)*12; if(m>n) return 0;
-  return m<=g?l.principal*i:pmt(l.principal,i,n-g);
+  return m<=g?dayInt(l.principal,l,t):pmt(l.principal,i,n-g);
 }
+// 第一筆寬限期結束、開始還本的月份（沒有寬限期就是 null）
+const graceEndT=()=>{ const g=D.loans.filter(l=>!isBullet(l)&&(l.grace||0)>0).map(l=>loanStart(l)+l.grace*12); return g.length?Math.min(...g):null; };
+const graceLab=()=>{ const g=graceEndT(); return g!=null?ymS(g)+' 起':'寬限期後'; };
+// 月付會變的月份：寬限期結束、某筆貸款還完
+const loanChangeTs=()=>[...new Set(D.loans.flatMap(l=>[...(!isBullet(l)&&(l.grace||0)>0?[loanStart(l)+l.grace*12]:[]),loanStart(l)+(l.years||0)*12]))].filter(t=>t>NOW).sort((a,b)=>a-b);
 function loanBalAt(l,t){
   const st=loanStart(l), m=t-st+1; if(isBullet(l)) return m<=(l.years||0)*12?drawnOf(l):0;
   if(m<1) return l.principal;
@@ -426,7 +539,7 @@ const bullet=()=>D.loans.find(isBullet);
 const dueT=()=>{const b=bullet();return b?loanStart(b)+b.years*12-1:null};
 const fixedSum=()=>D.fixed.reduce((a,f)=>a+(f.amount||0),0);
 
-/* ========== 計算：保單（台灣人壽臻鑽盈盈） ========== */
+/* ========== 計算：保單（投資型保單） ========== */
 const POL_RATE=[0.0021,0.0020,0.00165], SURR=[0.15,0.10,0.06,0.02];
 let SC={};  // 情境覆寫（fundRet 等）
 const P_=k=>SC[k]??S()[k];
@@ -450,7 +563,10 @@ const polYear=t=>Math.floor(polT(t))+1;
 /* ========== 計算：持股、資產 ========== */
 const price=h=>h.price??PRICES[h.id]??null;
 const hval=h=>{const p=price(h);return p!=null?p*(h.shares||0):null};
-const holdTotal=f=>D.holdings.filter(f||(()=>true)).reduce((a,h)=>a+(hval(h)||0),0);
+// 借名登記（類別選「借名」，或「我的台股」標成借名的代號）：只顯示，不算進市值、淨值、配息與報酬率
+const isNom=h=>h.kind==='借名'||PORT_NOM.has(String(h.id||'').trim());
+const OWN=()=>D.holdings.filter(h=>!isNom(h));
+const holdTotal=f=>OWN().filter(f||(()=>true)).reduce((a,h)=>a+(hval(h)||0),0);
 const isDiv=h=>h.kind==='高股息';
 function dpsYear(h){ if(h.ttm) return h.ttm; if(h.dps) return h.dps*(h.payM?h.payM.split(',').length:4); return null; }
 const sumA=f=>D.assets.filter(f).reduce((s,a)=>s+(a.amount||0),0);
@@ -462,7 +578,7 @@ const resNow=()=>sumA(a=>a.kind==='還款備援'), acctNow=()=>sumA(a=>a.kind===
 /* ========== 計算：階段 ========== */
 const phaseAt=t=>D.phases.find(p=>ym(p.from)<=t&&t<=ym(p.to))||D.phases[D.phases.length-1];
 const annualAt=y=>D.annual.find(a=>+a.from<=y&&y<=+a.to);
-function phasePay(p,t){ t=t??ym(p.from); const rows=D.loans.map(l=>({name:l.name.replace(/（.*?）/,''),amount:loanPayAt(l,t)})).filter(r=>r.amount>0); rows.push({name:'孝親與固定支出',amount:fixedSum()}); return rows; }
+function phasePay(p,t){ t=t??ym(p.from); const rows=D.loans.map(l=>({name:l.name.replace(/（.*?）/,''),amount:loanPayAt(l,t)})).filter(r=>r.amount>0); rows.push({name:'固定支出',amount:fixedSum()}); return rows; }
 function phaseSum(p,payout){ const t=ym(p.from); payout=payout??p.payout??0;
   const s={繳:phasePay(p,t).reduce((a,r)=>a+r.amount,0),生活:0,存:0,股票:0}, inc=(S().income||0)+payout;
   p.items.forEach(i=>{ if(!i.auto) s[i.cat]+=i.amount||0; });
@@ -476,7 +592,7 @@ function project(opts={}){
   let ef=efNow(), res=resNow(), acct=acctNow(), hd=holdTotal(isDiv), def=0, minEf=Infinity, minT=null;
   const sv=holdTotal(h=>h.kind==='待賣'), sc=s.saleScenario;
   if(sc==='ef') ef+=sv; else if(sc==='div') hd+=sv; else if(sc==='half'){ ef+=sv/2; hd+=sv/2; }
-  const efT=t=>t>=ym('2029-11')?(s.efTarget2||s.efTarget):s.efTarget;
+  const gT=graceEndT(), efT=t=>gT!=null&&t>=gT?(s.efTarget2||s.efTarget):s.efTarget;
   const putEf=(x,t)=>{ if(x<=0){ ef+=x; return; } const room=Math.max(0,efT(t)-ef), a=Math.min(x,room); ef+=a; x-=a; if(x>0) putRes(x,t); };
   const putRes=(x,t)=>{ if(due!=null&&t<=due){ const room=Math.max(0,(s.resTarget||0)-res), a=Math.min(x,room); res+=a; x-=a; } ef+=x; };
   const invest=(a,t)=>{ if(ef>=s.investStartEf) hd+=a; else putEf(a,t); };
@@ -507,25 +623,54 @@ const SCN=[{n:'基本',sc:{}},{n:'保守',sc:{fundRet:3,divYield:6.5}},{n:'壓�
 /* ========== 可編輯表格 ========== */
 const ST_M=['已核對','估算','待分類'], ST_A=['實際','估算','待核對'];
 const SCH={
-  monthly:{cols:[{k:'month',t:'月份'},{k:'status',t:'狀態',o:ST_M},{k:'income',t:'收入',n:1},{k:'fixed',t:'固定（含貸款）',n:1},{k:'living',t:'生活',n:1},{k:'oneoff',t:'一次性',n:1},
-    {t:'結餘',c:r=>tot(r)==null?null:(r.income||0)-tot(r)},{t:'生活＋一次性 超出',c:r=>r.living==null?null:(r.living||0)+(r.oneoff||0)-(S().living+S().oneoffYear/12),warn:v=>v>0},{k:'note',t:'備註',w:1}],blank:{month:'',status:'待分類',income:null,fixed:null,living:null,oneoff:null,note:''}},
+  monthly:{cols:[{k:'month',t:'月份'},{k:'status',t:'狀態',o:ST_M},{k:'income',t:'收入',n:1},{k:'ot',t:'其中超勤',n:1},{k:'payout',t:'保單撥回實際',n:1},{k:'fixed',t:'固定（含貸款）',n:1},{k:'living',t:'生活',n:1},{k:'oneoff',t:'一次性',n:1},{k:'advance',t:'預支／代墊',n:1},
+    {t:'結餘',c:r=>tot(r)==null?null:(r.income||0)-tot(r),warn:v=>v<0},{t:'日常結餘',c:r=>r.income==null||(r.fixed==null&&r.living==null)?null:(r.income||0)-(r.fixed||0)-(r.living||0),warn:v=>v<0},{t:'生活＋一次性 超出',c:r=>r.living==null?null:(r.living||0)+(r.oneoff||0)-(S().living+S().oneoffYear/12),warn:v=>v>0},{k:'note',t:'備註',w:1}],blank:{month:'',status:'待分類',income:null,ot:null,payout:null,fixed:null,living:null,oneoff:null,advance:null,efIn:null,buy:null,buyL3:null,stockOnly:null,note:''}},
+  monInv:{arr:()=>D.monthly,cols:[{t:'月份',c:r=>r.month||'',txt:1},{k:'efIn',t:'存進預備金',n:1},{t:'每月目標',c:()=>S().efMonthly},{k:'buy',t:'買股淨額',n:1},{k:'buyL3',t:'其中用③',n:1},{k:'stockOnly',t:'其中個股',n:1},{t:'檢查',c:r=>invCheck(r),txt:1}]},
+  rules:{cols:[{k:'id',t:'代號'},{k:'name',t:'名稱'},{k:'maxW',t:'占比上限 %',n:1,step:1},{k:'stopBelow',t:'跌破價',n:1,step:.01},{k:'revYoY',t:'月營收年增下限 %',n:1,step:1},{t:'現在',c:r=>{ const c=ruleCheck(r), h=c.filter(x=>x.bad).length; return c.length?(h?`觸發 ${h} 項`:'都沒觸發'):'沒有資料'; },txt:1},{k:'note',t:'觸發時怎麼做',w:1}],
+    blank:{id:'',name:'',maxW:null,stopBelow:null,revYoY:null,note:''}},
   fixed:{cols:[{k:'name',t:'項目'},{k:'amount',t:'每月',n:1},{k:'note',t:'備註',w:1}],blank:{name:'',amount:null,note:''}},
   upcoming:{cols:[{k:'date',t:'日期'},{k:'item',t:'待扣款',w:1},{k:'amount',t:'金額',n:1}],blank:{date:'',item:'',amount:null}},
   assets:{cols:[{k:'name',t:'資產',w:1},{k:'kind',t:'類別',o:['現金','預備金','還款備援','還款專戶','房屋','其他']},{k:'status',t:'狀態',o:ST_A},{k:'amount',t:'金額',n:1},{k:'asof',t:'資料日期'},{k:'note',t:'備註',w:1}],blank:{name:'',kind:'現金',status:'實際',amount:null,asof:'',note:''}},
   loans:{cols:[{k:'name',t:'分段',w:1},{k:'kind',t:'種類',o:['房貸','理財型','到期還本']},{k:'principal',t:'本金／額度',n:1},{k:'drawn',t:'已動用',n:1},{k:'rate',t:'利率%',n:1,step:.01},{k:'years',t:'年限',n:1},{k:'grace',t:'寬限年',n:1},
     {t:'這個月繳',c:l=>loanPayAt(l,NOW)},{t:'目前餘額',c:l=>loanBalAt(l,NOW)},{t:'還清',c:l=>ymS(loanStart(l)+l.years*12-1),txt:1},{k:'note',t:'備註',w:1}],blank:{name:'',kind:'房貸',principal:null,drawn:null,rate:null,years:null,grace:0,start:'',note:''}},
-  holdings:{cols:[{k:'id',t:'代號'},{k:'name',t:'名稱'},{k:'kind',t:'類別',o:['高股息','個股','待賣','其他']},{k:'shares',t:'股數',n:1},{k:'cost',t:'成本',n:1},{k:'price',t:'現價',n:1,step:.01,ph:h=>PRICES[h.id]??''},
-    {t:'市值',c:h=>hval(h)},{t:'損益',c:h=>hval(h)!=null&&h.cost?hval(h)-h.cost:null,warn:v=>v<0},{t:'占比',c:h=>{const T=holdTotal();return T&&hval(h)!=null?hval(h)/T:null},p:1},{k:'target',t:'目標 %',n:1,step:1},{k:'dps',t:'每次配息',n:1,step:.001},{k:'payM',t:'發放月'},{k:'note',t:'備註',w:1}],
+  holdings:{cols:[{k:'id',t:'代號'},{k:'name',t:'名稱'},{k:'kind',t:'類別',o:['高股息','個股','待賣','借名','其他']},{k:'shares',t:'股數',n:1},{k:'cost',t:'成本',n:1},{k:'price',t:'現價',n:1,step:.01,ph:h=>PRICES[h.id]??''},
+    {t:'市值',c:h=>hval(h)},{t:'損益',c:h=>hval(h)!=null&&h.cost?hval(h)-h.cost:null,warn:v=>v<0},{t:'占比',c:h=>{const T=holdTotal();return !isNom(h)&&T&&hval(h)!=null?hval(h)/T:null},p:1},{k:'target',t:'目標 %',n:1,step:1},{k:'dps',t:'每次配息',n:1,step:.001},{k:'payM',t:'發放月'},{k:'note',t:'備註',w:1}],
     blank:{id:'',name:'',kind:'高股息',shares:0,cost:0,target:0,payM:'',dps:null,ttm:null,note:''}},
   actions:{cols:[{k:'done',t:'完成',chk:1},{k:'when',t:'時程'},{k:'text',t:'事項',w:1},{k:'area',t:'分類',o:['貸款','收支','資產','投資','保單','保障','記帳','其他']}],blank:{done:false,when:'',text:'',area:'其他'}},
   sources:{cols:[{k:'done',t:'已補',chk:1},{k:'freq',t:'頻率',o:['每月','每季','每年','事件','一次性']},{k:'inst',t:'機構'},{k:'item',t:'要下載的資料',w:1},{k:'fmt',t:'格式'},{k:'status',t:'狀態',o:['已有','缺口','待確認']},{k:'last',t:'最近補到'},{k:'note',t:'用途',w:1}],blank:{done:false,freq:'每月',inst:'',item:'',fmt:'',status:'缺口',last:'',note:''}},
   checks:{cols:[{k:'date',t:'檢查月份'},{k:'value',t:'保單價值',n:1},{k:'saved',t:'還款專戶',n:1},{k:'reserve',t:'還款備援',n:1},
     {t:'基本情境',c:r=>chk(r)?.base},{t:'警戒線',c:r=>chk(r)?.floor},{t:'到期預估還差',c:r=>chk(r)?.gap,warn:v=>v>0},{t:'判斷',c:r=>chk(r)?.st,txt:1},{k:'note',t:'備註',w:1}],blank:{date:'',value:null,saved:null,reserve:null,note:''}},
   snapshots:{cols:[{k:'month',t:'月份'},{k:'assets',t:'資產（不含房子）',n:1},{k:'liab',t:'負債',n:1},{t:'淨值（不含房子）',c:r=>r.assets==null?null:(r.assets||0)-(r.liab||0),warn:v=>v<0},{k:'house',t:'房屋',n:1},{t:'淨值（含房子）',c:r=>r.assets==null?null:(r.assets||0)-(r.liab||0)+(r.house||0)},{t:'比上一筆',c:r=>snapDiff(r),warn:v=>v<0},{k:'note',t:'備註',w:1}],blank:{month:'',assets:null,liab:null,house:null,note:'手動補'}},
+  events:{cols:[{k:'name',t:'事項',w:1},{k:'kind',t:'類型',o:['扣款','入帳','提醒']},{k:'freq',t:'重複',o:['每月','每年','單次']},{k:'when',t:'日期'},{k:'amount',t:'金額',n:1,ph:r=>srcAmt(r,NOW)??''},{k:'note',t:'備註',w:1}],blank:{name:'',kind:'扣款',freq:'每月',when:'',amount:null,note:''}},
   funds:{arr:()=>D.policy.funds,cols:[{k:'name',t:'標的',w:1},{k:'cost',t:'首次配置',n:1},{k:'value',t:'目前價值',n:1},{k:'asof',t:'資料日期'},{k:'note',t:'備註',w:1}]}
 };
 const arrOf=k=>SCH[k].arr?SCH[k].arr():D[k];
-function tot(r){ if(r.fixed==null&&r.living==null&&r.oneoff==null) return null; return (r.fixed||0)+(r.living||0)+(r.oneoff||0); }
+function tot(r){ if(r.fixed==null&&r.living==null&&r.oneoff==null&&r.advance==null) return null; return (r.fixed||0)+(r.living||0)+(r.oneoff||0)+(r.advance||0); }
+function invCheck(r){ const s=S(), w=[];
+  if(r.buyL3>0&&r.buyL3>(s.l3Each||0)) w.push(`用③ ${fmt(r.buyL3)} 超過每次上限 ${fmt(s.l3Each)}`);
+  if(r.buyL3>0&&r.stockOnly>0) w.push('用③的月份有買個股');
+  if(r.efIn!=null&&r.efIn<(s.efMonthly||0)) w.push(`預備金少存 ${fmt((s.efMonthly||0)-r.efIn)}`);
+  return w.join('；')||(r.efIn!=null||r.buy!=null?'OK':''); }
+/* 個股規則：占比上限、跌破價（收盤）、月營收年增下限或連兩月年減 */
+function ruleCheck(r){ const id=String(r.id||'').trim(); if(!id) return [];
+  const h=D.holdings.find(x=>String(x.id).trim()===id), T=holdTotal(), out=[];
+  const w=h&&T&&!isNom(h)&&hval(h)!=null?hval(h)/T:null, p=h?price(h):PRICES[id]??null;
+  if(r.maxW!=null&&w!=null) out.push({bad:w>r.maxW/100,t:`占股票 ${pct(w,1)}（上限 ${r.maxW}%）`});
+  if(r.stopBelow!=null&&p!=null) out.push({bad:p<r.stopBelow,t:p<r.stopBelow?`收盤 ${p} 跌破 ${r.stopBelow}`:`收盤 ${p}，還在 ${r.stopBelow} 之上`});
+  const rv=(REV[id]||[]).filter(x=>x&&x.yoy!=null);
+  if(r.revYoY!=null&&rv.length){ const a=rv[rv.length-1], b=rv[rv.length-2], two=!!(b&&a.yoy<0&&b.yoy<0);
+    out.push({bad:a.yoy<r.revYoY||two,t:`${+String(a.month).slice(5)} 月營收年增 ${a.yoy}%${two?'，連兩月年減':''}（下限 ${r.revYoY}%）`}); }
+  return out; }
+/* ③加碼守門 */
+function l3Gate(){ const s=S(), b=bullet(); if(!b) return null;
+  const left=b.principal-drawnOf(b), room=Math.max(0,left-(s.l3Keep||0)), can=Math.min(s.l3Each||0,room), ef=efNow();
+  const drop=INDEX&&INDEX.dd_pct!=null?-INDEX.dd_pct:null, items=[];
+  items.push(drop==null?{ok:false,t:'還沒有加權指數資料（每天盤後更新），先不要動用。'}:
+    {ok:drop>=(s.l3DD||0),t:`加權指數 ${fmt(INDEX.close)}（${esc(INDEX.date||'')}），距一年高點 ${fmt(INDEX.high_1y)}（${esc(INDEX.high_date||'')}）跌 ${drop.toFixed(1)}%，門檻 ${s.l3DD}%。`});
+  items.push({ok:room>0,t:`③剩餘額度 ${fmt(left)}，保留 ${fmt(s.l3Keep)} 後可用 ${fmt(room)}。`});
+  items.push({ok:ef>=(s.l3Ef||0),t:`預備金 ${fmt(ef)}，要先到 ${fmt(s.l3Ef)}。`});
+  const ok=items.every(x=>x.ok), cur=D.monthly.find(r=>ym(r.month)===NOW), used=cur&&cur.buyL3>0?cur.buyL3:0;
+  return {ok,can:ok?Math.max(0,can-used):0,items,used}; }
 function chk(r){ const b=bullet(),d=ym(r.date),due=dueT(); if(!b||d==null) return null;
   const rem=Math.max(0,due-d+1), base=fundAt(polT(d)).value, floor=base*(S().warnPct||85)/100;
   if(r.value==null) return {base,floor};
@@ -535,6 +680,7 @@ function chk(r){ const b=bullet(),d=ym(r.date),due=dueT(); if(!b||d==null) retur
 function cellOut(c,r){ const v=c.c(r); if(c.txt) return esc(v??'—'); if(c.p) return pct(v,1); return `<span style="${c.warn&&v!=null&&c.warn(v)?'color:var(--bad)':''}">${fmt(v)}</span>`; }
 function renderTable(k){
   const sc=SCH[k], rows=arrOf(k), el=$('#t-'+k); if(!el) return;
+  const a=document.activeElement; if(a&&el.contains(a)&&a.dataset.k===k&&el.querySelectorAll('tbody tr[data-i]').length===rows.length){ refreshCalc(k); return; }
   let h='<thead><tr>'+sc.cols.map(c=>`<th class="${c.n||c.c?'r':''}">${c.t}</th>`).join('')+(sc.blank?'<th class="edonly"></th>':'')+'</tr></thead><tbody>';
   if(!rows.length) h+=`<tr><td colspan="${sc.cols.length+1}" class="empty">還沒有資料。</td></tr>`;
   rows.forEach((r,i)=>{ h+=`<tr data-i="${i}" class="${r.done?'done':''}">`+sc.cols.map(c=>{
@@ -555,7 +701,7 @@ document.addEventListener('input',e=>{ const t=e.target;
   if(t.dataset.pp){ const [pi,f]=t.dataset.pp.split('.'); D.phases[+pi][f]=+t.value||0; setDirty(true); renderAll(true); return; }
   if(!t.dataset.k) return; const {k,i,c}=t.dataset, col=SCH[k].cols.find(x=>x.k===c), r=arrOf(k)[+i];
   r[c]=col.chk?t.checked:col.n?numv(t):t.value; setDirty(true);
-  if(col.chk) renderTable(k); else refreshCalc(k); renderAll(true);
+  if(col.chk) renderTable(k); else refreshCalc(k); renderAll(true); if(k==='monthly') renderTable('monInv');
 });
 let undo=null, toastT=null;
 function toast(msg,canUndo){ const el=$('#toast'); el.innerHTML=esc(msg)+(canUndo?'<button id="undoBtn">復原</button>':''); el.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>el.hidden=true,8000); }
@@ -572,13 +718,13 @@ document.addEventListener('change',e=>{ const t=e.target; if(t.dataset.ph&&t.tag
 $('#editBtn').onclick=()=>{ const on=!document.body.classList.contains('edit'); document.body.classList.toggle('edit',on); $('#editBtn').classList.toggle('on',on); $('#editBtn').setAttribute('aria-pressed',on); $('#editBtn').textContent=on?'完成編輯':'編輯'; };
 
 /* ========== 導覽 ========== */
-const GROUPS=[{id:'overview',n:'總覽',tabs:[['overview','總覽']]},{id:'money',n:'收支',tabs:[['monthly','收支']]},{id:'assets',n:'資產',tabs:[['assets','資產'],['invest','投資']]},
+const GROUPS=[{id:'overview',n:'總覽',tabs:[['overview','總覽'],['dash','儀表板'],['cal','行事曆']]},{id:'money',n:'收支',tabs:[['monthly','收支']]},{id:'assets',n:'資產',tabs:[['assets','資產'],['invest','投資']]},
   {id:'plan',n:'規劃',tabs:[['alloc','資金分配'],['policy','保單與還款'],['loans','貸款']]},{id:'more',n:'更多',tabs:[['actions','實行步驟'],['sources','資料補入'],['settings','設定']]}];
 function buildNav(){ $('#gnav').innerHTML=GROUPS.map(g=>`<button role="tab" data-g="${g.id}">${g.n}</button>`).join(''); }
 function showTab(t){ let g=GROUPS.find(g=>g.tabs.some(x=>x[0]===t)); if(!g){ g=GROUPS[0]; t='overview'; }
   $$('#gnav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.g===g.id));
   $('#snav').innerHTML=g.tabs.length>1?g.tabs.map(([id,n])=>`<button role="tab" data-tab="${id}" aria-selected="${id===t}">${n}</button>`).join(''):''; $('#snav').hidden=g.tabs.length<2;
-  $$('main>section').forEach(s=>s.hidden=s.id!=='p-'+t); ls.set('fin.tab',t); window.scrollTo(0,0); }
+  $$('main>section').forEach(s=>s.hidden=s.id!=='p-'+t); ls.set('fin.tab',t); window.scrollTo(0,0); CUR_TAB=t; renderVisual(); }
 const AREA_TAB={貸款:'loans',收支:'monthly',資產:'assets',投資:'invest',保單:'policy',保障:'actions',記帳:'sources',其他:'actions'};
 
 /* ========== 繪圖 ========== */
@@ -602,15 +748,15 @@ function renderOverview(){
   const s=S(), p=phaseAt(Math.max(NOW,ym(s.start))), pay=loansAt(NOW), fx=fixedSum(), up=D.upcoming.reduce((a,r)=>a+(r.amount||0),0);
   const sure=cashSure(), chkc=cashChk(), inc=(s.income||0)+payoutModel(NOW), out=pay+fx+(s.living||0)+up, after=sure+inc-out, need=pay+fx+(s.living||0);
   $('#safeLines').innerHTML=line('確定可用現金',fmt(sure))+(chkc?line(`待核對現金 ${tagOf('待核對')}`,fmt(chkc)):'')+line('＋ 預計入帳：薪資',fmt(s.income))+line(`＋ 預計入帳：保單撥回 ${tagOf('估算')}`,fmt(payoutModel(NOW)))+
-    line('− 貸款',fmt(pay))+line('− 孝親與固定支出',fmt(fx))+line('− 生活費預算',fmt(s.living))+line('− 待扣款（右表）',fmt(up))+line('30 天後估計（不含待核對）',`<b style="color:${after<s.buffer1?'var(--bad)':'inherit'}">${fmt(after)}</b>`,'tot');
+    line('− 貸款',fmt(pay))+line('− 固定支出',fmt(fx))+line('− 生活費預算',fmt(s.living))+line('− 待扣款（右表）',fmt(up))+line('30 天後估計（不含待核對）',`<b style="color:${after<s.buffer1?'var(--bad)':'inherit'}">${fmt(after)}</b>`,'tot');
   const months=need?sure/need:null;
-  $('#safeTag').innerHTML=sure<need?'<span class="pill bad">不到 1 個月</span>':sure<s.buffer1?'<span class="pill warn">低於 20 萬緩衝</span>':'<span class="pill good">有緩衝</span>';
+  $('#safeTag').innerHTML=sure<need?'<span class="pill bad">不到 1 個月</span>':sure<s.buffer1?`<span class="pill warn">低於 ${wan(s.buffer1)} 緩衝</span>`:'<span class="pill good">有緩衝</span>';
   renderTable('upcoming');
-  const ps=phaseSum(p,payoutModel(NOW)), salC=ps.salary, salG=phaseSum(phaseAt(ym('2029-11'))).salary, ri=repayInfo();
+  const ps=phaseSum(p,payoutModel(NOW)), salC=ps.salary, gT=graceEndT(), salG=phaseSum(phaseAt(gT??NOW)).salary, ri=repayInfo();
   $('#kpis').innerHTML=[
-    kpi('薪資結餘（不含撥回）',wan(salC),`已扣一次性月均；寬限期後 ${wan(salG)}`,salG<5000?'warn':''),
+    kpi('薪資結餘（不含撥回）',wan(salC),`已扣一次性月均；${graceLab()} ${wan(salG)}`,salG<5000?'warn':''),
     kpi('現金可支應',months==null?'—':months.toFixed(1)+' 個月',`確定現金 ${wan(sure)} ÷ 每月必要支出 ${wan(need)}`,months<3?'bad':''),
-    kpi('這個月貸款',wan(pay),`2029/11 起 ${wan(loansAt(ym('2029-11')))}`),
+    kpi('這個月貸款',wan(pay),gT!=null?`${graceLab()} ${wan(loansAt(gT))}`:'寬限期都結束了'),
     kpi('第七年還款缺口',ri?wan(ri.gap):'—',ri?`基本情境，尚未扣備援；有備援 ${wan(ri.res)} 後剩 ${wan(ri.res-ri.gap)}`:'',ri&&ri.gap>ri.res?'bad':'warn')
   ].join('');
   const todo=D.actions.filter(a=>!a.done&&a.text).slice(0,3);
@@ -619,23 +765,28 @@ function renderOverview(){
   const ok=D.monthly.filter(r=>r.status==='已核對'&&tot(r)!=null), last=ok[ok.length-1]||D.monthly.filter(r=>tot(r)!=null).pop();
   if(last){ $('#cmpMonth').innerHTML=`${esc(last.month)} ${tagOf(last.status)}`;
     const rows=[['收入',s.income,last.income,1],['固定（含貸款）',pay+fx,last.fixed,-1],['生活',s.living,last.living,-1],['一次性',(s.oneoffYear||0)/12,last.oneoff,-1]];
+    if(last.advance) rows.push(['預支／代墊',0,last.advance,-1]);
     $('#cmpTbl').innerHTML='<thead><tr><th>類別</th><th class="r">預算</th><th class="r">實際</th><th class="r">差額</th></tr></thead><tbody>'+rows.map(([n,b,a,dir])=>{ const d=(a??0)-b; return `<tr><td>${n}</td><td class="r num">${fmt(b)}</td><td class="r num">${fmt(a)}</td><td class="r num" style="color:${d*dir<0?'var(--bad)':'inherit'}">${d>0?'+':''}${fmt(d)}</td></tr>`; }).join('')+'</tbody>';
     const over=(last.living||0)+(last.oneoff||0)-s.living-(s.oneoffYear||0)/12;
     $('#cmpNotes').innerHTML=over>0?note('bad',`生活＋一次性比預算多 ${fmt(over)}。每個月都這樣的話，預備金每月少存 ${fmt(over)}，達到 ${wan(s.investStartEf)} 的時間會延後，定期定額也跟著延後。`):note('good','生活＋一次性在預算內。');
   }
   // 目標
-  const P=project(), ms=P.ms, hdV=holdTotal(isDiv), divM=hdV*(s.divYield/100)/12, pol=policyNow(), hon=D.holdings.find(h=>h.id==='2317'), T=holdTotal(), honW=hon&&T?hval(hon)/T:null;
-  const bar=(cur,tg,mark)=>`<div class="prog"><span style="width:${Math.max(0,Math.min(1,cur/tg))*100}%"></span>${mark?`<i style="left:${mark/tg*100}%" title="第一道緩衝"></i>`:''}</div>`;
-  let g=`<div class="goal"><div class="top"><b>緊急預備金</b><span class="num">${fmt(efNow())} / ${fmt(s.efTarget)}</span></div>${bar(efNow(),s.efTarget,s.buffer1)}<div class="sm">20 萬緩衝預估 ${ymS(ms.buf)}、40 萬（開始定期定額）${ymS(ms.inv)}、50 萬 ${ymS(ms.ef)}；2029/11 起目標 ${wan(s.efTarget2)}</div></div>`;
+  const P=project(), ms=P.ms, hdV=holdTotal(isDiv), divM=hdV*(s.divYield/100)/12, pol=policyNow(), T=holdTotal();
+  const bar=(cur,tg,marks=[])=>`<div class="prog"><span style="width:${Math.max(0,Math.min(1,cur/tg))*100}%"></span>${marks.filter(m=>m[0]>0&&m[0]<tg).map(m=>`<i style="left:${m[0]/tg*100}%" title="${esc(m[1])}"></i>`).join('')}</div>`;
+  const efRow=[...D.monthly].reverse().find(r=>r.efIn!=null), g3=l3Gate();
+  let g=`<div class="goal"><div class="top"><b>緊急預備金</b><span class="num">${fmt(efNow())} / ${fmt(s.efTarget)}</span></div>${bar(efNow(),s.efTarget,[[s.l3Ef,'③加碼門檻'],[s.buffer1,'第一道緩衝'],[s.investStartEf,'開始定期定額']])}<div class="sm">${wan(s.buffer1)} 緩衝預估 ${ymS(ms.buf)}、${wan(s.investStartEf)}（開始定期定額）${ymS(ms.inv)}、${wan(s.efTarget)} ${ymS(ms.ef)}；${graceLab()}目標 ${wan(s.efTarget2)}${efRow?`。${esc(efRow.month)} 存進 ${fmt(efRow.efIn)}／每月目標 ${fmt(s.efMonthly)}`:''}</div></div>`;
+  if(g3) g+=`<div class="goal"><div class="top"><b>③加碼守門</b><span class="num">${g3.ok?`<span class="pill good">可以動用</span> 這次最多 ${fmt(g3.can)}`:'<span class="pill bad">不能動用</span>'}</span></div><div class="sm">${g3.items.filter(x=>!x.ok).map(x=>x.t).join(' ')||'三項條件都過；只買 ETF。'}${g3.used?` 這個月已用③買 ${fmt(g3.used)}。`:''} <button class="btn sm" data-tab="loans">看細節</button></div></div>`;
   g+=`<div class="goal"><div class="top"><b>還款備援</b><span class="num">${fmt(resNow())} / ${fmt(s.resTarget)}</span></div>${bar(resNow(),s.resTarget)}<div class="sm">預估 ${ymS(ms.res)} 存滿</div></div>`;
   if(ri) g+=`<div class="goal"><div class="top"><b>③到期還款（${ymS(dueT())}）</b><span class="num">要還 ${fmt(ri.owe)}</span></div><div class="lines" style="font-size:13px;margin-top:4px">${line('保單帳面覆蓋率'+(pol.est?' '+tagOf('估算'):''),pct(pol.v/ri.owe))}${line('今日解約可還',pol.est?'<span class="tag chk">待查證</span>':fmt(pol.v*(1-(SURR[polYear(NOW)-1]??0))))}${line('到期基本情境缺口（尚未扣備援）',fmt(ri.gap))}${line('保單少 20% 時（含備援）',fmt(ri.gap+ri.fv*.2-ri.res))}</div></div>`;
   g+=`<div class="goal"><div class="top"><b>全年配息折算月均</b><span class="num">${fmt(divM)} / ${fmt(s.divGoal)}</span></div>${bar(divM,s.divGoal)}<div class="sm">高股息市值 ${wan(hdV)}，以 ${s.divYield}% 需要約 ${wan(s.divGoal*12/(s.divYield/100))}；預估 ${ymS(ms.div)}</div></div>`;
-  if(honW!=null) g+=`<div class="goal"><div class="top"><b>鴻海占股票</b><span class="num">${pct(honW,1)} / 上限 25%</span></div><div class="prog"><span style="width:${Math.min(1,honW/.25)*100}%;background:${honW>.25?'var(--bad)':'var(--accent)'}"></span></div><div class="sm">核心 500 看財報、波段 250 做價差；不用質押與③額度</div></div>`;
+  D.rules.filter(r=>r.id).forEach(r=>{ const h=D.holdings.find(x=>String(x.id).trim()===String(r.id).trim()), c=ruleCheck(r), hit=c.filter(x=>x.bad); if(!c.length) return;
+    const w=r.maxW!=null&&h&&T&&!isNom(h)&&hval(h)!=null?hval(h)/T:null, lim=(r.maxW||0)/100;
+    g+=`<div class="goal"><div class="top"><b>${esc(r.name||r.id)}規則</b><span class="num">${w!=null?`${pct(w,1)} / 上限 ${r.maxW}%`:''} ${hit.length?`<span class="pill bad">觸發 ${hit.length} 項</span>`:'<span class="pill good">沒觸發</span>'}</span></div>${w!=null?`<div class="prog"><span style="width:${Math.min(1,w/lim)*100}%;background:${w>lim?'var(--bad)':'var(--accent)'}"></span></div>`:''}<div class="sm">${c.map(x=>esc(x.t)).join('、')}${hit.length&&r.note?`。規則：${esc(r.note)}`:''}</div></div>`; });
   $('#goals').innerHTML=g;
   // 情境
   $('#inflTxt').textContent=s.inflation;
   const R=SCN.map(x=>({...x,r:project({sc:x.sc})}));
-  $('#scnTbl').innerHTML='<thead><tr><th>情境</th><th>假設</th><th class="r">20 萬緩衝</th><th class="r">開始定期定額</th><th class="r">備援滿</th><th class="r">到期缺口（扣備援後）</th><th class="r">現金最低</th><th class="r">月領目標</th></tr></thead><tbody>'+
+  $('#scnTbl').innerHTML=`<thead><tr><th>情境</th><th>假設</th><th class="r">${wan(s.buffer1)} 緩衝</th><th class="r">開始定期定額</th><th class="r">備援滿</th><th class="r">到期缺口（扣備援後）</th><th class="r">現金最低</th><th class="r">月領目標</th></tr></thead><tbody>`+
     R.map(({n,sc,r})=>`<tr><td><b>${n}</b></td><td class="st">${sc.fundRet!=null?`基金 ${sc.fundRet}%、殖利率 ${sc.divYield}%`:`基金 ${s.fundRet}%、殖利率 ${s.divYield}%`}${sc.livingAdd?`、生活 +${fmt(sc.livingAdd)}`:''}</td><td class="r num">${ymS(r.ms.buf)}</td><td class="r num">${ymS(r.ms.inv)}</td><td class="r num">${ymS(r.ms.res)}</td><td class="r num" style="color:${r.ms.repay?.short>0?'var(--bad)':'inherit'}">${r.ms.repay?fmt(r.ms.repay.short):'—'}</td><td class="r num" style="color:${r.minEf<0?'var(--bad)':'inherit'}">${fmt(r.minEf)}<br><span class="st">${ymS(r.minT)}</span></td><td class="r num">${ymS(r.ms.div)}</td></tr>`).join('')+'</tbody>';
   const yrs=[]; for(let y=Math.floor(NOW/12);y<=Math.floor(NOW/12)+10;y++){ const r=P.rows.filter(x=>Math.floor(x.t/12)===y).pop(); if(r) yrs.push(r); }
   $('#projChart').innerHTML=yrs.length?lineChart([{n:'預備金',c:'var(--save)',v:yrs.map(r=>r.ef)},{n:'還款備援',c:'var(--pay)',v:yrs.map(r=>r.res)},{n:'高股息市值',c:'var(--stock)',v:yrs.map(r=>r.hd)}],yrs.map(r=>String(Math.floor(r.t/12)))):'';
@@ -665,7 +816,7 @@ function renderAlloc(){
   h+=`<tr class="grp"><td colspan="9">收入</td></tr><tr><td>薪資實領</td>${D.phases.map(()=>td(s.income)).join('')}</tr><tr><td>保單撥回（預算）</td>${D.phases.map(p=>td(p.payout)).join('')}</tr>`;
   h+=`<tr class="grp"><td colspan="9"><span style="color:${CAT.繳}">●</span> 繳（自動）</td></tr>`;
   D.loans.forEach(l=>h+=`<tr><td>${esc(l.name.replace(/（.*?）/,''))}</td>${D.phases.map(p=>td(loanPayAt(l,ym(p.from)))).join('')}</tr>`);
-  h+=`<tr><td>孝親與固定支出</td>${D.phases.map(()=>td(fixedSum())).join('')}</tr><tr class="tot"><td>繳合計</td>${PS.map(x=>td(x.繳)).join('')}</tr>`;
+  h+=`<tr><td>固定支出</td>${D.phases.map(()=>td(fixedSum())).join('')}</tr><tr class="tot"><td>繳合計</td>${PS.map(x=>td(x.繳)).join('')}</tr>`;
   ['生活','存','股票'].forEach(c=>{ h+=`<tr class="grp"><td colspan="9"><span style="color:${CAT[c]}">●</span> ${c}</td></tr>`;
     names.filter(n=>n.cat===c).forEach(n=>h+=`<tr><td>${esc(n.name)}</td>${D.phases.map(p=>td(p.items.filter(i=>!i.auto&&i.cat+'|'+i.name===n.k).reduce((a,i)=>a+(i.amount||0),0))).join('')}</tr>`);
     if(c==='存') h+=`<tr><td>緊急預備金（補差額）</td>${PS.map(x=>`<td class="r num" style="color:${x.rest<0?'var(--bad)':'inherit'}">${fmt(x.rest)}</td>`).join('')}</tr>`;
@@ -685,23 +836,25 @@ function renderAlloc(){
 /* ========== 投資 ========== */
 function renderInvest(){
   const s=S(), T=holdTotal(), hd=holdTotal(isDiv), y=s.divYield/100;
-  renderTable('holdings');
-  const cost=D.holdings.reduce((a,h)=>a+(h.cost||0),0), tsum=D.holdings.reduce((a,h)=>a+(+h.target||0),0);
+  renderTable('holdings'); renderTable('rules');
+  const cost=OWN().reduce((a,h)=>a+(h.cost||0),0), tsum=OWN().reduce((a,h)=>a+(+h.target||0),0);
   $('#invKpis').innerHTML=kpi('股票總市值',wan(T),`成本 ${wan(cost)}，損益 ${wan(T-cost)}`)+kpi('高股息市值',wan(hd),`占 ${pct(hd/T)}`)+kpi('全年配息折算月均',fmt(hd*y/12),`以 ${s.divYield}% 估，目標 ${fmt(s.divGoal)}`)+kpi('還差市值',wan(Math.max(0,s.divGoal*12/y-hd)),`目標市值 ${wan(s.divGoal*12/y)}`);
   const n=[]; if(Math.abs(tsum-100)>0.5) n.push(note('bad',`目標 % 合計 ${fmt(tsum)}%，要調成 100%。`));
-  const low=D.holdings.filter(h=>isDiv(h)&&h.target>0).map(h=>({h,gap:h.target/100-(T?(hval(h)||0)/T:0)})).sort((a,b)=>b.gap-a.gap)[0];
+  const low=OWN().filter(h=>isDiv(h)&&h.target>0).map(h=>({h,gap:h.target/100-(T?(hval(h)||0)/T:0)})).sort((a,b)=>b.gap-a.gap)[0];
   if(low) n.push(note('good',`可以投資的時候，新錢先買 <b>${esc(low.h.id)} ${esc(low.h.name)}</b>（比目標少 ${pct(low.gap,1)}）。現在預備金還沒到 ${wan(s.investStartEf)}，先存現金。`));
-  const hon=D.holdings.find(h=>h.id==='2317'); if(hon&&T){ const w=hval(hon)/T; n.push(note(w>.25?'bad':'warn',`鴻海占 ${pct(w,1)}，上限 25%。加碼只用波段賣出拿回的錢；收盤跌破 216 先砍波段 250 股；月營收年增低於 15% 或連兩月年減，核心減碼一半。`)); }
-  D.holdings.filter(h=>h.kind==='待賣'&&h.shares>0).forEach(h=>n.push(note('warn',`${esc(h.name)} ${fmt(h.shares)} 股約 ${fmt(hval(h))} 待賣；成交前還是個股，不算高股息。`)));
+  D.rules.filter(r=>r.id).forEach(r=>{ const c=ruleCheck(r), hit=c.filter(x=>x.bad); if(!c.length) return;
+    n.push(note(hit.length?'bad':'good',`<b>${esc(r.id)} ${esc(r.name||'')}</b>：${c.map(x=>esc(x.t)).join('、')}。${hit.length?(r.note?'規則：'+esc(r.note):'有規則觸發，照你定的做法處理。'):'規則都沒觸發。'}`)); });
+  if(!D.rules.length) n.push(note('warn','個股可以在下面「個股規則」填占比上限、跌破價和月營收年增下限，平台每天對照收盤價和月營收提醒。'));
+  D.holdings.filter(h=>h.kind==='待賣'&&h.shares>0&&!isNom(h)).forEach(h=>n.push(note('warn',`${esc(h.name)} ${fmt(h.shares)} 股約 ${fmt(hval(h))} 待賣；成交前還是個股，不算高股息。`)));
+  D.holdings.filter(isNom).forEach(h=>n.push(note('warn',`${esc(h.id)} ${esc(h.name||'')} 是<b>借名登記</b>，不是自己的錢：不算進股票市值、淨資產、配息目標和報酬率。`)));
   n.push(note('warn','現階段不做股票質押，避免房貸、保單、股票擔保借款三種風險疊在一起。'));
   $('#invNotes').innerHTML=n.join('');
-  const H=D.holdings.filter(isDiv), ttmY=H.reduce((a,h)=>a+(dpsYear(h)||0)*(h.shares||0),0);
+  const H=OWN().filter(isDiv), ttmY=H.reduce((a,h)=>a+(dpsYear(h)||0)*(h.shares||0),0);
   let ds='<thead><tr><th>估法</th><th class="r">全年配息</th><th class="r">折算月均</th><th class="r">達標需要市值</th><th class="r">還差</th></tr></thead><tbody>';
   [[`規劃殖利率 ${s.divYield}%`,hd*y,s.divGoal*12/y],['保守 6.5%',hd*.065,s.divGoal*12/.065],['近四季實際配息（歷史）',ttmY,hd&&ttmY?s.divGoal*12/(ttmY/hd):null]].forEach(([l,a,need])=>{ ds+=`<tr><td>${l}</td><td class="r num">${fmt(a)}</td><td class="r num">${fmt(a/12)}</td><td class="r num">${fmt(need)}</td><td class="r num">${need?fmt(Math.max(0,need-hd)):'—'}</td></tr>`; });
   $('#divSum').innerHTML=ds+'</tbody>';
-  const months=[...Array(12)].map((_,i)=>NOW+1+i); let c='<thead><tr><th>標的</th><th>依據</th>'+months.map(t=>`<th class="r">${t%12+1}月</th>`).join('')+'<th class="r">合計</th></tr></thead><tbody>'; const colT=Array(12).fill(0), nhi=Array(12).fill(0);
-  D.holdings.filter(h=>h.payM&&h.shares&&(h.dps||dpsYear(h))).forEach(h=>{ const pm=h.payM.split(',').map(Number), per=(h.dps??(dpsYear(h)/pm.length))*(h.shares||0); let s2=0;
-    c+=`<tr><td>${esc(h.id)}</td><td class="st">${h.dps?'最近一次／已公告':'近四季平均'}</td>`+months.map((t,i)=>{ const v=pm.includes(t%12+1)?per:0; colT[i]+=v; if(v>=20000) nhi[i]+=v*.0211; s2+=v; return `<td class="r num" style="${v>=20000?'color:var(--bad)':''}">${v?fmt(v):''}</td>`; }).join('')+`<td class="r num">${fmt(s2)}</td></tr>`; });
+  const {months,rows:dRows,colT,nhi}=divPlan(); let c='<thead><tr><th>標的</th><th>依據</th>'+months.map(t=>`<th class="r">${t%12+1}月</th>`).join('')+'<th class="r">合計</th></tr></thead><tbody>';
+  dRows.forEach(({h,vals})=>{ c+=`<tr><td>${esc(h.id)}</td><td class="st">${h.dps?'最近一次／已公告':'近四季平均'}</td>`+vals.map(v=>`<td class="r num" style="${v>=20000?'color:var(--bad)':''}">${v?fmt(v):''}</td>`).join('')+`<td class="r num">${fmt(vals.reduce((a,b)=>a+b,0))}</td></tr>`; });
   const sm=a=>a.reduce((x,y)=>x+y,0);
   c+=`<tr class="tot"><td colspan="2">稅前合計</td>${colT.map(v=>`<td class="r num">${v?fmt(v):''}</td>`).join('')}<td class="r num">${fmt(sm(colT))}</td></tr>`;
   c+=`<tr><td colspan="2">− 補充保費（上限估計）</td>${nhi.map(v=>`<td class="r num">${v?fmt(v):''}</td>`).join('')}<td class="r num">${fmt(sm(nhi))}</td></tr>`;
@@ -727,6 +880,10 @@ function renderPolicy(){
   $('#polNotes').innerHTML=note('warn',`第 1 年保單管理費約 ${fmt(F[0])}，加上③一年利息約 ${fmt(yrInt)}，合計約 ${fmt(F[0]+yrInt)}。撥回有一部分是本金，不能用「配息率減利率」當成穩定利差。`)+
     note('warn','前 4 年不解約、不部分提領；急用依序動預備金 → 還款備援 → ③剩餘額度 → 保單借款（最多保單價值 60%）。')+
     note('warn','依每季檢查的缺口和剩餘年限逐步降低波動（每年 12 次免費轉換），不要等到第 7 年才一次轉，也不要只因跌破警戒線就自動賣。');
+  const pr=D.monthly.filter(r=>r.payout!=null&&ym(r.month)!=null);
+  $('#payoutTbl').innerHTML=pr.length?'<thead><tr><th>月份</th><th class="r">實際入帳</th><th class="r">模型</th><th class="r">差額</th></tr></thead><tbody>'+pr.map(r=>{ const m=payoutModel(ym(r.month)), d=r.payout-m; return `<tr><td>${esc(r.month)}</td><td class="r num">${fmt(r.payout)}</td><td class="r num">${fmt(m)}</td><td class="r num" style="color:${d<0?'var(--bad)':'inherit'}">${d>0?'+':''}${fmt(d)}</td></tr>`; }).join('')+'</tbody>':'<tbody><tr><td class="empty">「收支」的「保單撥回實際」填了就會出現在這裡。</td></tr></tbody>';
+  const pAvg=pr.length?pr.reduce((a,r)=>a+r.payout,0)/pr.length:null, mNow=payoutModel(NOW);
+  $('#payoutNotes').innerHTML=pAvg==null?'':note(pAvg<mNow-500?'warn':'good',`實際撥回平均 ${fmt(pAvg)}，模型這個月 ${fmt(mNow)}。${pAvg<mNow-500?'實際比模型少，總覽的 30 天估計和長期預測可能太樂觀。':''}`);
   renderTable('checks'); renderTable('funds');
 }
 
@@ -734,11 +891,14 @@ function renderPolicy(){
 const LC=['var(--pay)','var(--save)','var(--live)','var(--stock)'];
 function renderLoans(){
   renderTable('loans');
-  const b=bullet(), n=[note('warn',`這個月貸款合計 ${fmt(loansAt(NOW))}；2029/11 起 ${fmt(loansAt(ym('2029-11')))}（多 ${fmt(loansAt(ym('2029-11'))-loansAt(NOW))}）；2033/11 起 ${fmt(loansAt(ym('2033-11')))}。`)];
+  const b=bullet(), chg=loanChangeTs().slice(0,3), n=[note('warn',`這個月貸款合計 ${fmt(loansAt(NOW))}（只繳息的部分照實際天數算）`+chg.map(t=>`；${ymS(t)} 起 ${fmt(loansAt(t))}`).join('')+'。')];
   if(b){ n.push(note('bad',`${esc(b.name)}：已動用 ${fmt(drawnOf(b))}（額度的 ${pct(drawnOf(b)/b.principal)}），每月利息約 ${fmt(loanPayAt(b,NOW))}；剩餘額度 ${fmt(b.principal-drawnOf(b))} 是借款空間，不是現金。`));
     n.push(note('warn',`利率每升 1 個百分點，③每月利息多約 ${fmt(drawnOf(b)*0.01/12)}（另外兩筆房貸也會跟著變）。`));
-    n.push(note('warn',`還款專戶目前用「${S().acctMode}」記帳（設定可改）：${S().acctMode==='抵③'?'專戶的錢拿去還③，③動用與利息減少，不再另算現金。':'專戶算現金資產，③動用不變。'}存入 DAWHO 是否自動沖還要以契約和銀行入帳為準。`)); }
+    n.push(note('warn',`還款專戶目前用「${S().acctMode}」記帳（設定可改）：${S().acctMode==='抵③'?'專戶的錢拿去還③，③動用與利息減少，不再另算現金。':'專戶算現金資產，③動用不變。'}存入是否自動沖還要以契約和銀行入帳為準。`)); }
   $('#loanNotes').innerHTML=n.join('');
+  const g3=l3Gate(); $('#l3Tag').innerHTML=!g3?'':g3.ok?'<span class="pill good">可以動用</span>':'<span class="pill bad">不能動用</span>';
+  $('#l3Checks').innerHTML=!g3?note('warn','沒有理財型（③）貸款。'):g3.items.map(x=>note(x.ok?'good':'bad',x.t)).join('')+
+    note(g3.ok?'good':'warn',g3.ok?`這次最多動用 ${fmt(g3.can)}，只買 ETF。`:`還不能動用③加碼。條件都過時，每次最多 ${fmt(S().l3Each)}，只買 ETF。`)+(g3.used?note('warn',`這個月已經用③買 ${fmt(g3.used)}（取自「收支」的每月存預備金與買股表）。`):'');
   const yrs=[]; for(let y=2026;y<=2056;y+=2) yrs.push(y);
   const W=720,H=200,L=56,R=10,T=10,B=24, max=Math.max(...yrs.map(y=>loansAt(y*12+11)))*1.1||1, bw=(W-L-R)/yrs.length*.7;
   const x=i=>L+(W-L-R)*(i+.5)/yrs.length, yy=v=>T+(H-T-B)*(1-v/max);
@@ -788,9 +948,9 @@ function renderSim(){ const l=D.loans[+$('#simLoan').value||0]; if(!l) return; c
   else n.push(note('good',`${esc(l.name)}：每月多繳 ${fmt(o.extra)}${o.lump?`、${ymS(Math.max(NOW,o.lumpT))} 一次還 ${fmt(o.lump)}`:''}，利息少付 ${fmt(saved)}${early>0?`，提早 ${early} 個月（${ymS(c.end)}）還清`:''}。`));
   if(bul){ const b=bullet(), ri=repayInfo();
     n.push(note('warn',`③平常只繳息，多還的錢會直接降低動用金額：每少動用 10 萬，每月利息少約 ${fmt(100000*(l.rate||0)/1200)}。到期前還要把剩下的動用一次還清，原計畫是用保單解約＋還款專戶＋還款備援。`));
-    if(any&&ri&&b===l) n.push(note(ri.gap-(a.dueBal-(c.dueBal??0))>0?'warn':'good',`到期一次還的金額從 ${fmt(a.dueBal)} 降到 ${fmt(c.dueBal??0)}。基本情境原本缺口 ${fmt(ri.gap)}（尚未扣備援）${S().acctMode==='抵③'&&o.extra?'；注意設定已選「抵③」，專戶 11,500 已算進缺口，這裡再多繳就是額外的錢':''}。`));
-    n.push(note('warn','提前多還之前，先確認緊急預備金夠（目標 50 萬），③還了之後雖然可以再動用，但要付利息、也會被銀行重新審額度。')); }
-  else n.push(note('warn',`房貸提前還本前先看契約有沒有「提前清償違約金」（常見綁約 2～3 年，撥款是 2026/10），${o.mode==='lower'?'也要跟銀行確認還本後是「降低月付」而不是自動縮短年限':'並跟銀行說要「縮短年限」'}。`));
+    if(any&&ri&&b===l) n.push(note(ri.gap-(a.dueBal-(c.dueBal??0))>0?'warn':'good',`到期一次還的金額從 ${fmt(a.dueBal)} 降到 ${fmt(c.dueBal??0)}。基本情境原本缺口 ${fmt(ri.gap)}（尚未扣備援）${S().acctMode==='抵③'&&o.extra?`；注意設定已選「抵③」，專戶每月 ${fmt(S().saveM)} 已算進缺口，這裡再多繳就是額外的錢`:''}。`));
+    n.push(note('warn',`提前多還之前，先確認緊急預備金夠（目標 ${wan(S().efTarget)}），③還了之後雖然可以再動用，但要付利息、也會被銀行重新審額度。`)); }
+  else n.push(note('warn',`房貸提前還本前先看契約有沒有「提前清償違約金」（常見綁約 2～3 年，第一期是 ${ymS(loanStart(l))}），${o.mode==='lower'?'也要跟銀行確認還本後是「降低月付」而不是自動縮短年限':'並跟銀行說要「縮短年限」'}。`));
   $('#simOut').innerHTML=n.join('');
   // 比較每一筆：每 1 元提前還本，每年省下的利息就是那筆的利率，所以利率最高的先還
   const maxR=Math.max(...D.loans.map(x=>x.rate||0));
@@ -801,22 +961,27 @@ function renderSim(){ const l=D.loans[+$('#simLoan').value||0]; if(!l) return; c
 document.addEventListener('input',e=>{ if(e.target.matches('#simLoan,#simExtra,#simLump,#simLumpM,#simMode')) renderSim(); });
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-sim]'); if(!b) return; const bi=D.loans.findIndex(isBullet);
   if(b.dataset.sim==='reset'){ $('#simExtra').value=0; $('#simLump').value=0; $('#simLumpM').value=monthKey(NOW); }
-  else { if(bi>=0) $('#simLoan').value=bi; if(b.dataset.sim==='acct'){ $('#simExtra').value=S().saveM||11500; $('#simLump').value=0; } else { $('#simExtra').value=0; $('#simLump').value=100000; const y=Math.floor(NOW/12)+(NOW%12>=1?1:0); $('#simLumpM').value=`${y}-02`; } }
+  else { if(bi>=0) $('#simLoan').value=bi; if(b.dataset.sim==='acct'){ $('#simExtra').value=S().saveM||0; $('#simLump').value=0; } else { $('#simExtra').value=0; $('#simLump').value=100000; const y=Math.floor(NOW/12)+(NOW%12>=1?1:0); $('#simLumpM').value=`${y}-02`; } }
   renderSim(); });
 
 /* ========== 收支、資產 ========== */
 function renderMonthly(){
-  renderTable('monthly'); renderTable('fixed');
+  renderTable('monthly'); renderTable('monInv'); renderTable('fixed');
   const rows=D.monthly.filter(r=>r.income); if(!rows.length){ $('#monChart').innerHTML=''; return; }
   const W=720,H=220,L=56,R=10,T=10,B=24, max=Math.max(...rows.map(r=>Math.max(r.income||0,tot(r)||0)))*1.08, bw=(W-L-R)/rows.length*.6;
   const x=i=>L+(W-L-R)*(i+.5)/rows.length, y=v=>T+(H-T-B)*(1-v/max);
   let g=''; for(let k=0;k<=4;k++){ const v=max*k/4; g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${wan(v)}</text>`; }
-  rows.forEach((r,i)=>{ let b=0; [['fixed','var(--pay)'],['living','var(--live)'],['oneoff','var(--bad)']].forEach(([k,c])=>{ const v=r[k]||0; if(v>0){ g+=`<rect x="${x(i)-bw/2}" y="${y(b+v)}" width="${bw}" height="${y(b)-y(b+v)}" fill="${c}" rx="2" opacity="${r.status==='已核對'?1:.45}"><title>${r.month} ${r.status} ${fmt(v)}</title></rect>`; b+=v; } }); g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${(r.month||'').slice(5)}月</text>`; });
+  rows.forEach((r,i)=>{ let b=0; [['fixed','var(--pay)'],['living','var(--live)'],['oneoff','var(--bad)'],['advance','var(--flex)']].forEach(([k,c])=>{ const v=r[k]||0; if(v>0){ g+=`<rect x="${x(i)-bw/2}" y="${y(b+v)}" width="${bw}" height="${y(b)-y(b+v)}" fill="${c}" rx="2" opacity="${r.status==='已核對'?1:.45}"><title>${r.month} ${r.status} ${fmt(v)}</title></rect>`; b+=v; } }); g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${(r.month||'').slice(5)}月</text>`; });
   g+=`<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${rows.map((r,i)=>x(i)+','+y(r.income)).join(' ')}"/>`;
   $('#monChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="每月收支">${g}</svg>`;
   const ok=rows.filter(r=>r.status==='已核對'&&tot(r)!=null), avg=k=>ok.reduce((a,r)=>a+(r[k]||0),0)/(ok.length||1), un=rows.length-ok.length;
-  $('#monNotes').innerHTML=(ok.length?note(avg('living')<=S().living?'good':'bad',`已核對的 ${ok.length} 個月，生活費月均 ${fmt(avg('living'))}（目標 ${fmt(S().living)}），一次性月均 ${fmt(avg('oneoff'))}。`):'')+(un?note('warn',`還有 ${un} 個月是「估算／待分類」（淡色），沒算進平均。生活費 2.5 萬要用之後 3 個月核對過的紀錄驗證。`):'');
+  $('#monNotes').innerHTML=(ok.length?note(avg('living')<=S().living?'good':'bad',`已核對的 ${ok.length} 個月，生活費月均 ${fmt(avg('living'))}（目標 ${fmt(S().living)}），一次性月均 ${fmt(avg('oneoff'))}。`):'')+(un?note('warn',`還有 ${un} 個月是「估算／待分類」（淡色），沒算進平均。生活費目標 ${wan(S().living)} 要用之後 3 個月核對過的紀錄驗證。`):'')+monExtraNotes(rows);
 }
+function monExtraNotes(rows){ const n=[], last=rows[rows.length-1], s=S();
+  if(last&&last.ot>0) n.push(note(last.ot/(last.income||1)>.1?'warn':'good',`${esc(last.month)} 收入 ${fmt(last.income)} 裡超勤 ${fmt(last.ot)}（${pct(last.ot/(last.income||1))}）。超勤不固定，「規劃假設」的月實領最好不要算這筆。`));
+  if(last&&last.advance>0) n.push(note('warn',`${esc(last.month)} 預支／代墊 ${fmt(last.advance)} 算在結餘裡；扣掉一次性和預支，日常結餘 ${fmt((last.income||0)-(last.fixed||0)-(last.living||0))}。`));
+  const l3=D.monthly.filter(r=>r.buyL3>0); if(l3.length) n.push(note('bad',`用③買股的月份：${l3.map(r=>`${esc(r.month)} ${fmt(r.buyL3)}`).join('、')}。之後要照「③加碼規則」：指數距一年高點跌 ${s.l3DD}% 以上、每次最多 ${fmt(s.l3Each)}、只買 ETF。`));
+  return n.join(''); }
 function netNow(){
   const pol=policyNow(), mode=S().acctMode==='抵③';
   const rows=[['確定可用現金',cashSure()],['待核對現金',cashChk()],['還款備援',resNow()],[mode?'③還款專戶（已抵③，不另算）':'③還款專戶',mode?0:acctNow()],['股票與 ETF',holdTotal()],['保單價值'+(pol.est?'（估算）':''),pol.v]];
@@ -861,20 +1026,170 @@ function renderSnaps(){
   $('#snapNotes').innerHTML=n.join('');
 }
 $('#snapBtn').onclick=()=>{ const had=D.snapshots.some(r=>ym(r.month)===NOW); upsertSnap(false); renderAssets(); toast(had?'已用目前資料更新這個月的快照':'已記錄這個月的快照'); };
-function renderSettings(){ $$('[data-set]').forEach(el=>{ if(document.activeElement!==el) el.value=S()[el.dataset.set]??''; }); $('#repoIn').value=repoName(); if(!$('#tokSt').dataset.msg) $('#tokSt').textContent=ls.get('fin.token')?'已設定金鑰':'尚未設定金鑰'; }
+function renderSettings(){ $$('[data-set]').forEach(el=>{ if(document.activeElement!==el) el.value=S()[el.dataset.set]??''; }); $('#repoIn').value=repoName(); if(!$('#tokSt').dataset.msg) $('#tokSt').textContent=ls.get('fin.token')?'已設定金鑰':'尚未設定金鑰';
+  const ik=D.inboxKey; $('#inboxSt').textContent=!ik?'尚未建立':(VAULT&&VAULT.pub&&VAULT.pub.x===ik.pub.x?`已啟用（${ik.created||''} 建立，已套用 ${(D.inboxApplied||[]).length} 筆更新）`:'金鑰已建立，按「儲存」同步後啟用'); }
 function renderAll(soft){
   renderOverview(); renderInvest(); renderPolicy(); renderLoans(); renderMonthly(); renderAssets(); renderSettings();
   const a=document.activeElement; if(!soft||!(a&&a.closest&&a.closest('#p-alloc'))) renderAlloc();
-  if(!soft) ['actions','sources'].forEach(renderTable);
+  if(!soft) ['actions','sources','events'].forEach(renderTable);
+  renderVisual(soft);
 }
+
+/* ========== 配息估算（投資分頁與儀表板共用） ========== */
+function divPlan(){
+  const months=[...Array(12)].map((_,i)=>NOW+1+i), colT=Array(12).fill(0), nhi=Array(12).fill(0), rows=[];
+  OWN().filter(h=>h.payM&&h.shares&&(h.dps||dpsYear(h))).forEach(h=>{ const pm=h.payM.split(',').map(Number), per=(h.dps??(dpsYear(h)/pm.length))*(h.shares||0);
+    const vals=months.map((t,i)=>{ const v=pm.includes(t%12+1)?per:0; colT[i]+=v; if(v>=20000) nhi[i]+=v*.0211; return v; }); rows.push({h,vals}); });
+  return {months,rows,colT,nhi};
+}
+
+/* ========== 行事曆 ==========
+   自動事件：貸款扣款（設定 loanDay）、寬限期結束、③到期、配息除息／入帳（../data.json 已公告的，加上去年同期往後推一年的估計）、
+   月初提醒、實行步驟（時程是 YYYY/MM 的）、總覽的待扣款。自訂事件存在 D.events（跟其他資料一起加密）。 */
+const EVENT_SEED=[
+  {name:'薪資入帳',kind:'入帳',freq:'每月',when:'1',amount:null,src:'income',note:'金額帶「規劃假設」的月實領'},
+  {name:'信用卡自動扣繳',kind:'扣款',freq:'每月',when:'3',amount:null,note:'金額看當月帳單'},
+  {name:'保單撥回',kind:'入帳',freq:'每月',when:'9',amount:null,src:'payout',note:'金額是模型估算'}
+];
+const KIND_C={扣款:'var(--bad)',貸款:'var(--pay)',入帳:'var(--save)',配息:'var(--stock)',除息:'var(--flex)',提醒:'var(--warn)',待辦:'var(--live)',里程碑:'var(--accent)'};
+const pad2=n=>String(n).padStart(2,'0');
+const dKey=(t,d)=>`${Math.floor(t/12)}-${pad2(t%12+1)}-${pad2(d)}`;
+const dim=t=>new Date(Math.floor(t/12),t%12+1,0).getDate();
+const todayKey=()=>{ const d=new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; };
+const addDays=(k,n)=>{ const d=new Date(k+'T12:00:00'); d.setDate(d.getDate()+n); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; };
+const shortLoan=n=>String(n||'').replace(/（.*?）/,'');
+function srcAmt(r,t){ const s=r&&r.src||''; if(s==='income') return S().income??null; if(s==='payout'){ const v=payoutModel(t); return v>0?Math.round(v):null; }
+  if(s.startsWith('fixed:')){ const f=D.fixed.find(x=>String(x.name||'').includes(s.slice(6))); return f?f.amount??null:null; } return null; }
+function calEvents(t0,t1){
+  const E=[], s=S(), day=t=>Math.min(Math.max(1,Math.round(+s.loanDay||22)),dim(t));
+  const add=(date,o)=>{ if(date&&ym(date)!=null&&ym(date)>=t0&&ym(date)<=t1) E.push({date,...o}); };
+  for(let t=t0;t<=t1;t++){
+    // 自訂固定日期
+    D.events.forEach((r,i)=>{ if(!r.name) return; const w=String(r.when||'').trim(); let date=null;
+      if(r.freq==='每月'){ const d=parseInt(w,10); if(d>0) date=dKey(t,Math.min(d,dim(t))); }
+      else if(r.freq==='每年'){ const m=/^(\d{1,2})[-\/](\d{1,2})$/.exec(w); if(m&&+m[1]===t%12+1) date=dKey(t,Math.min(+m[2],dim(t))); }
+      else if(t===t0){ const m=/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/.exec(w); if(m) date=`${m[1]}-${pad2(m[2])}-${pad2(m[3])}`; }
+      if(!date) return; const amt=r.amount??srcAmt(r,t);
+      add(date,{title:r.name,kind:r.kind||'扣款',amount:r.kind==='提醒'?null:amt,est:r.amount==null&&amt!=null&&r.src==='payout',note:r.note,src:'自訂',tab:'cal'}); });
+    // 貸款
+    D.loans.forEach(l=>{ const v=loanPayAt(l,t); if(v>0&&t>=loanStart(l)) add(dKey(t,day(t)),{title:shortLoan(l.name)+(isBullet(l)?' 利息':' 本息'),kind:'貸款',amount:Math.round(v),note:l.note,src:'貸款',tab:'loans'});
+      if(l.grace>0&&t===loanStart(l)+l.grace*12) add(dKey(t,day(t)),{title:`${shortLoan(l.name)} 寬限期結束，開始還本`,kind:'里程碑',amount:null,note:`月付從 ${fmt(loanPayAt(l,t-1))} 變 ${fmt(loanPayAt(l,t))}`,src:'貸款',tab:'loans'});
+      if(isBullet(l)&&t===loanStart(l)+l.years*12-1) add(dKey(t,day(t)),{title:`${shortLoan(l.name)} 到期，要還本金`,kind:'里程碑',amount:drawnOf(l),note:'看「保單與還款」的第七年還款檢查',src:'貸款',tab:'policy'}); });
+    // 月初例行
+    add(dKey(t,1),{title:'月初提醒：帳單到齊清單',kind:'提醒',src:'例行',tab:'sources'});
+    add(dKey(t,5),{title:'更新財務平台（5 日前）',kind:'提醒',src:'例行',tab:'monthly'});
+    add(dKey(t,10),{title:'補上個月資料',kind:'提醒',src:'例行',tab:'sources'});
+    if([2,5,8,11].includes(t%12+1)) add(dKey(t,15),{title:'季檢查：查保單四檔價值',kind:'提醒',src:'例行',tab:'policy'});
+    // 實行步驟（時程是 YYYY/MM）
+    D.actions.forEach(a=>{ if(a.done||!a.text) return; const m=/^(\d{4})\/(\d{1,2})$/.exec(String(a.when||'').trim()); if(m&&(+m[1])*12+(+m[2]-1)===t) add(dKey(t,1),{title:a.text,kind:'待辦',src:'實行步驟',tab:'actions'}); });
+  }
+  // 總覽的待扣款
+  D.upcoming.forEach(r=>{ const m=/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/.exec(String(r.date||'')); if(m&&r.item) add(`${m[1]}-${pad2(m[2])}-${pad2(m[3])}`,{title:r.item,kind:'扣款',amount:r.amount,src:'待扣款',tab:'overview'}); });
+  // 配息
+  const tk=todayKey();
+  D.holdings.filter(h=>h.id&&(h.shares||0)>0).forEach(h=>{ const L=(DIVS[h.id]||[]).filter(d=>d&&d.ex), nom=isNom(h);
+    const last=L.reduce((a,d)=>d.ex>a?d.ex:a,''), list=L.map(d=>({...d,est:false}));
+    L.forEach(d=>{ const ex=`${+d.ex.slice(0,4)+1}${d.ex.slice(4)}`; if(ex>last&&ex>=tk&&!L.some(x=>Math.abs(new Date(x.ex)-new Date(ex))<40*864e5)) list.push({ex,pay:d.pay?`${+d.pay.slice(0,4)+1}${d.pay.slice(4)}`:null,dps:d.dps,est:true}); });
+    list.forEach(d=>{ const lab=`${h.id} ${h.name||''}`.trim(), pay=d.pay||addDays(d.ex,25), amt=nom?null:Math.round((d.dps||0)*(h.shares||0));
+      add(d.ex,{title:`${lab} 除息 ${d.dps??''}`,kind:'除息',amount:null,est:d.est,note:nom?'借名登記：只顯示，不算進配息與資產':`每股 ${d.dps??'—'}，${fmt(h.shares)} 股`,src:'配息',tab:'invest'});
+      add(pay,{title:`${lab} 配息入帳${nom?'（借名）':''}`,kind:'配息',amount:amt,est:d.est||!d.pay||d.ex>=tk,note:(nom?'借名登記，不計入。':'')+(d.est?'去年同期往後推一年估計。':'')+(!d.pay?'發放日未公告，暫用除息後 25 天。':'')+(d.ex>=tk&&!nom?'還沒除息，股數以目前持股估。':''),src:'配息',tab:'invest'}); }); });
+  return E.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+}
+const isIn=e=>e.kind==='入帳'||e.kind==='配息';
+const isOut=e=>e.kind==='扣款'||e.kind==='貸款'||(e.kind==='里程碑'&&e.amount);
+function next30(){ const a=todayKey(), b=addDays(a,30); return calEvents(NOW,NOW+2).filter(e=>e.date>=a&&e.date<=b); }
+let EC_INST=null, CUR_TAB='overview';
+function calDetail(e){ const el=$('#calDetail'); if(!e){ el.hidden=true; return; }
+  el.hidden=false; el.innerHTML=`<div class="goal"><div class="top"><b>${esc(e.title)}</b><span class="num">${e.amount!=null?(isIn(e)?'+':'−')+fmt(e.amount):''}</span></div>
+    <div class="sm">${esc(e.date)} · <span class="tag" style="border-color:${KIND_C[e.kind]};color:${KIND_C[e.kind]}">${esc(e.kind)}</span> ${e.est?tagOf('估算'):''} · 來源：${esc(e.src)}</div>${e.note?`<div class="sm" style="margin-top:4px">${esc(e.note)}</div>`:''}
+    <div class="row" style="margin-top:8px">${e.tab&&e.tab!=='cal'?`<button class="btn sm" data-tab="${e.tab}">前往相關分頁</button>`:''}<button class="btn sm ghost" id="calClose">關閉</button></div></div>`;
+  $('#calClose').onclick=()=>calDetail(null); }
+function renderCal(soft){
+  if(!soft) renderTable('events');
+  const ev=calEvents(NOW-3,NOW+24);
+  $('#calLegend').innerHTML=Object.entries(KIND_C).map(([k,c])=>`<span><i style="background:${c}"></i>${k}</span>`).join('');
+  const n=next30(), inS=n.filter(isIn).reduce((a,e)=>a+(e.amount||0),0), outS=n.filter(isOut).reduce((a,e)=>a+(e.amount||0),0), unk=n.filter(e=>(e.kind==='扣款')&&e.amount==null).length;
+  const nxt=n.find(e=>isOut(e)&&e.date>=todayKey());
+  $('#calKpis').innerHTML=kpi('未來 30 天入帳',fmt(inS),`${n.filter(isIn).length} 筆（含估算）`)+kpi('未來 30 天扣款',fmt(outS),unk?`另有 ${unk} 筆金額看帳單`:'金額都已知',unk?'warn':'')+kpi('30 天淨流入',fmt(inS-outS),'不含生活費日常花費',inS-outS<0?'bad':'')+kpi('下一筆扣款',nxt?nxt.date.slice(5).replace('-','/'):'—',nxt?`${esc(nxt.title)} ${nxt.amount!=null?fmt(nxt.amount):''}`:'');
+  let h='<thead><tr><th>日期</th><th>事項</th><th class="r">入帳</th><th class="r">扣款</th></tr></thead><tbody>';
+  h+=n.filter(e=>e.amount!=null||e.kind==='扣款').map(e=>`<tr><td class="num">${e.date.slice(5).replace('-','/')}</td><td>${esc(e.title)} ${e.est?tagOf('估算'):''}${e.amount==null?' <span class="tag">看帳單</span>':''}</td><td class="r num in">${isIn(e)&&e.amount!=null?fmt(e.amount):''}</td><td class="r num out">${isOut(e)&&e.amount!=null?fmt(e.amount):''}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">未來 30 天沒有已知的金額。</td></tr>';
+  $('#calList').innerHTML=h+`<tr class="tot"><td colspan="2">合計</td><td class="r num">${fmt(inS)}</td><td class="r num">${fmt(outS)}</td></tr></tbody>`;
+  if(!window.EventCalendar){ $('#ec').innerHTML='<p class="empty">行事曆元件沒有載入（vendor/event-calendar.min.js）。上面的 30 天清單還是可以用。</p>'; return; }
+  const list=ev.map((e,i)=>({id:String(i),start:e.date,end:e.date,allDay:true,title:e.title+(e.amount!=null?` ${isIn(e)?'+':'−'}${fmt(e.amount)}`:''),backgroundColor:KIND_C[e.kind]||'var(--muted)',textColor:'#fff',extendedProps:{e}}));
+  if(EC_INST){ EC_INST.setOption('events',list); return; }
+  const mob=matchMedia('(max-width:720px)').matches;
+  EC_INST=EventCalendar.create($('#ec'),{view:mob?'listMonth':'dayGridMonth',locale:'zh-TW',firstDay:0,height:mob?'auto':'720px',dayMaxEvents:true,
+    headerToolbar:{start:'prev,next today',center:'title',end:'dayGridMonth,listMonth'},
+    buttonText:t=>({...t,today:'今天',dayGridMonth:'月曆',listMonth:'清單',close:'關閉'}),
+    moreLinkContent:({num})=>`還有 ${num} 筆`,noEventsContent:'這個月沒有事件',
+    events:list,eventClick:({event})=>calDetail(event.extendedProps.e)});
+}
+
+/* ========== 儀表板（Chart.js） ========== */
+const CH={};
+const cssv=n=>{ const m=/var\((--[\w-]+)\)/.exec(n); return m?getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim():n; };
+const alpha=(c,a)=>{ c=cssv(c); if(/^#[0-9a-f]{6}$/i.test(c)) return c+Math.round(a*255).toString(16).padStart(2,'0'); return c; };
+function mk(id,cfg){ if(CH[id]){ CH[id].destroy(); delete CH[id]; } const el=$('#'+id); if(el) CH[id]=new Chart(el,cfg); }
+const wanTick={callback:v=>wan(v)};
+const tipFmt={callbacks:{label:c=>`${c.dataset.label?c.dataset.label+'：':''}${fmt(c.parsed.y??c.parsed)}`}};
+function renderDash(){
+  const s=S(), {rows,A,loans,L}=netNow(), hd=holdTotal(isDiv), divM=hd*(s.divYield/100)/12, snaps=snapsSorted(), ls_=snaps[snaps.length-1];
+  const lastM=D.monthly.filter(r=>tot(r)!=null&&r.income!=null).pop(), n=next30(), net30=n.filter(isIn).reduce((a,e)=>a+(e.amount||0),0)-n.filter(isOut).reduce((a,e)=>a+(e.amount||0),0);
+  const dNet=ls_&&ym(ls_.month)!==NOW?A-L-snapNet(ls_):snaps.length>1?snapNet(snaps[snaps.length-1])-snapNet(snaps[snaps.length-2]):null;
+  $('#dashKpis').innerHTML=[
+    kpi('淨資產（不含房子）',wan(A-L),`含房子 ${wan(A-L+house())}；`+(dNet!=null?`比上一筆快照 ${dNet>=0?'+':'−'}${wan(Math.abs(dNet))}`:'還沒有快照可比'),A-L<0?'bad':''),
+    kpi('確定可用現金',wan(cashSure()),`預備金目標 ${wan(s.efTarget)}`,cashSure()<s.buffer1?'warn':''),
+    kpi('最近一個月結餘',lastM?fmt(lastM.income-tot(lastM)):'—',lastM?`${esc(lastM.month)} ${lastM.status||''}`:'',lastM&&lastM.income-tot(lastM)<0?'bad':''),
+    kpi('配息折算月均',fmt(divM),`目標 ${fmt(s.divGoal)}（${pct(divM/(s.divGoal||1))}）`),
+    kpi('未來 30 天淨流入',fmt(net30),'行事曆上已知的入帳減扣款',net30<0?'bad':''),
+    kpi('負債合計',wan(L),loans.map(([nm,v])=>`${shortLoan(nm)} ${wan(v)}`).join('、'))
+  ].join('');
+  if(!window.Chart){ $$('#p-dash canvas').forEach(c=>c.parentElement.innerHTML='<p class="empty">圖表元件沒有載入（vendor/chart.umd.min.js）。</p>'); return; }
+  Chart.defaults.color=cssv('var(--muted)'); Chart.defaults.borderColor=cssv('var(--line)'); Chart.defaults.font.family=getComputedStyle(document.body).fontFamily; Chart.defaults.maintainAspectRatio=false; Chart.defaults.animation.duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:350;
+  Chart.defaults.plugins.legend.labels.boxWidth=10; Chart.defaults.plugins.legend.labels.boxHeight=10;
+  // 資產組成
+  const AC=['var(--save)','var(--live)','var(--pay)','var(--accent)','var(--stock)','var(--flex)'], ar=rows.map((r,i)=>[r[0],r[1],AC[i%AC.length]]).filter(r=>r[1]>0);
+  mk('cAssets',{type:'doughnut',data:{labels:ar.map(r=>r[0]),datasets:[{data:ar.map(r=>Math.round(r[1])),backgroundColor:ar.map(r=>cssv(r[2])),borderColor:cssv('var(--card)'),borderWidth:2}]},
+    options:{cutout:'62%',plugins:{legend:{position:matchMedia('(max-width:720px)').matches?'bottom':'right'},tooltip:{callbacks:{label:c=>`${c.label}：${fmt(c.parsed)}（${pct(c.parsed/(A||1),1)}）`}}}}});
+  // 目標達成
+  const ri=repayInfo(), pol=policyNow(), G=[['緊急預備金',efNow(),s.efTarget],['還款備援',resNow(),s.resTarget],['配息月均',divM,s.divGoal]];
+  if(ri) G.push(['③到期還款準備',pol.v+acctNow()+resNow(),ri.owe]);
+  mk('cGoals',{type:'bar',data:{labels:G.map(g=>g[0]),datasets:[{label:'達成',data:G.map(g=>g[2]?Math.min(100,g[1]/g[2]*100):0),backgroundColor:G.map(g=>cssv(g[2]&&g[1]>=g[2]?'var(--good)':'var(--accent)')),borderRadius:6,barThickness:18}]},
+    options:{indexAxis:'y',scales:{x:{min:0,max:100,ticks:{callback:v=>v+'%'}},y:{grid:{display:false}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{ const g=G[c.dataIndex]; return `${fmt(g[1])} / ${fmt(g[2])}（${pct(g[1]/(g[2]||1),1)}）`; }}}}}});
+  // 每月收支
+  const M=D.monthly.filter(r=>r.income!=null||tot(r)!=null).slice(-12), op=r=>r.status==='已核對'?1:.45, lab=M.map(r=>String(r.month||'').slice(2).replace('-','/'));
+  const bar=(k,l,c)=>({type:'bar',label:l,data:M.map(r=>r[k]||0),backgroundColor:M.map(r=>alpha(c,op(r))),stack:'o',borderRadius:2});
+  mk('cMonthly',{type:'bar',data:{labels:lab,datasets:[{type:'line',label:'收入',data:M.map(r=>r.income),borderColor:cssv('var(--ink)'),backgroundColor:cssv('var(--ink)'),tension:.25,pointRadius:3},
+    bar('fixed','固定（含貸款）','var(--pay)'),bar('living','生活','var(--live)'),bar('oneoff','一次性','var(--bad)'),bar('advance','預支／代墊','var(--flex)')]},
+    options:{interaction:{mode:'index',intersect:false},scales:{y:{stacked:true,ticks:wanTick},x:{stacked:true,grid:{display:false}}},plugins:{tooltip:{...tipFmt,callbacks:{...tipFmt.callbacks,footer:it=>{ const r=M[it[0].dataIndex]; return tot(r)!=null&&r.income!=null?`結餘 ${fmt(r.income-tot(r))}（${r.status||''}）`:''; }}}}}});
+  // 配息
+  const dp=divPlan();
+  mk('cDiv',{type:'bar',data:{labels:dp.months.map(t=>`${String(Math.floor(t/12)).slice(2)}/${pad2(t%12+1)}`),datasets:[{type:'bar',label:'預估實領',data:dp.colT.map((v,i)=>Math.round(v-dp.nhi[i])),backgroundColor:cssv('var(--stock)'),borderRadius:4},
+    {type:'line',label:'月領目標',data:dp.months.map(()=>s.divGoal),borderColor:cssv('var(--warn)'),borderDash:[5,4],pointRadius:0,borderWidth:1.5},
+    {type:'line',label:'12 個月平均',data:dp.months.map(()=>Math.round(dp.colT.reduce((a,b)=>a+b,0)/12)),borderColor:cssv('var(--accent)'),pointRadius:0,borderWidth:1.5}]},
+    options:{interaction:{mode:'index',intersect:false},scales:{y:{ticks:{callback:v=>fmt(v)}},x:{grid:{display:false}}},plugins:{tooltip:tipFmt}}});
+  // 淨值走勢
+  const enough=snaps.length>=2; $('#cNet').parentElement.hidden=!enough; $('#cNetEmpty').hidden=enough; $('#cNetEmpty').textContent=enough?'':`目前 ${snaps.length} 筆快照，滿 2 筆才畫得出走勢（每月按「儲存」會自動記一筆）。`;
+  if(enough) mk('cNet',{type:'line',data:{labels:snaps.map(r=>String(r.month).slice(2).replace('-','/')),datasets:[
+    {label:'淨值（不含房子）',data:snaps.map(snapNet),borderColor:cssv('var(--save)'),backgroundColor:alpha('var(--save)',.15),fill:true,tension:.25},
+    {label:'淨值（含房子）',data:snaps.map(r=>snapNet(r)+(r.house||0)),borderColor:cssv('var(--stock)'),tension:.25}]},
+    options:{interaction:{mode:'index',intersect:false},scales:{y:{ticks:wanTick}},plugins:{tooltip:tipFmt}}});
+  else if(CH.cNet){ CH.cNet.destroy(); delete CH.cNet; }
+  // 貸款餘額
+  const yrs=[...Array(11)].map((_,i)=>i===0?NOW:(Math.floor(NOW/12)+i)*12+11);
+  mk('cLoan',{type:'line',data:{labels:yrs.map((t,i)=>i===0?'現在':String(Math.floor(t/12))),datasets:D.loans.map((l,i)=>({label:shortLoan(l.name),data:yrs.map(t=>Math.round(loanBalAt(l,t))),borderColor:cssv(LC[i%LC.length]),backgroundColor:alpha(LC[i%LC.length],.35),fill:true,stack:'l',tension:.2,pointRadius:2}))},
+    options:{interaction:{mode:'index',intersect:false},scales:{y:{stacked:true,beginAtZero:true,ticks:wanTick},x:{grid:{display:false}}},plugins:{tooltip:{...tipFmt,callbacks:{...tipFmt.callbacks,footer:it=>`合計 ${fmt(it.reduce((a,x)=>a+x.parsed.y,0))}`}}}}});
+}
+function renderVisual(soft){ if(!D) return; try{ if(CUR_TAB==='dash') renderDash(); if(CUR_TAB==='cal') renderCal(soft); }catch(e){ console.warn('儀表板／行事曆繪製失敗',e); } }
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{ if(CUR_TAB==='dash') renderDash(); });
 
 /* ========== 設定動作 ========== */
 $('#tokSave').onclick=()=>{ const t=$('#tokIn').value.trim(), r=$('#repoIn').value.trim(); if(r) ls.set('fin.repo',r); if(t) ls.set('fin.token',t); $('#tokIn').value=''; $('#tokSt').dataset.msg=''; renderSettings(); if(t) $('#tokSt').textContent='已設定金鑰，按右上角「儲存」同步'; };
 $('#tokClear').onclick=()=>{ ls.del('fin.token'); renderSettings(); };
 $('#pwChange').onclick=async()=>{ const a=$('#np1').value,b=$('#np2').value; if(a.length<8){ $('#pwSt').textContent='至少 8 個字。'; return; } if(a!==b){ $('#pwSt').textContent='兩次不一樣。'; return; }
   SALT=crypto.getRandomValues(new Uint8Array(16)); KEY=await derive(a,SALT,ITER,true); ls.del('fin.key'); $('#np1').value=$('#np2').value=''; setDirty(true); $('#pwSt').textContent='已換成新密碼，按上方「儲存」同步後生效。'; };
-$('#exportJson').onclick=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(D,null,1)],{type:'application/json'})); a.download='finance-data.json'; a.click(); };
-$('#importJson').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ D=JSON.parse(await f.text()); migrate(); setDirty(true); renderAll(); }catch{ alert('讀不到這個 JSON。'); } };
+$('#exportJson').onclick=()=>{ const {inboxKey,...rest}=D; const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(rest,null,1)],{type:'application/json'})); a.download='finance-data.json'; a.click(); };
+$('#importJson').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const keep={inboxKey:D.inboxKey,inboxApplied:D.inboxApplied}; D=JSON.parse(await f.text()); if(keep.inboxKey) D.inboxKey=keep.inboxKey; D.inboxApplied=[...new Set([...(keep.inboxApplied||[]),...(D.inboxApplied||[])])]; migrate(); setDirty(true); renderAll(); }catch{ alert('讀不到這個 JSON。'); } };
 $('#srcReset').onclick=()=>{ D.sources.forEach(s=>s.done=false); renderTable('sources'); setDirty(true); };
 window.addEventListener('beforeunload',e=>{ if(dirty) e.preventDefault(); });
 boot();

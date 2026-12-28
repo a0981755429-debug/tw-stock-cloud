@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
-from stockapp import analysts, broker, config, data, holdings, insights, journal, notify, reports, verdict
+from stockapp import analysts, broker, config, data, finance_sync, holdings, insights, journal, notify, reports, verdict
 from stockapp.indicators import sma
 from stockapp.signals import analyze
 
@@ -150,7 +150,9 @@ def add_verdicts(items: list[dict], pf_public: dict | None, today: date,
     analyst = _analyst_data() if analyst is None else analyst
     if fresh_mops is None:
         fresh_mops = _safe(analysts.mops_today, {}, "今日重大訊息")
-    held = {r["id"]: r for r in (pf_public or {}).get("rows") or []}
+    rows = (pf_public or {}).get("rows") or []
+    held = {r["id"]: r for r in rows if not r.get("nominee")}
+    nominee = {r["id"] for r in rows if r.get("nominee")}   # 借名登記：不當成自己的持股
     for it in items:
         try:
             a = dict(analyst.get(it["id"]) or {})
@@ -159,6 +161,9 @@ def add_verdicts(items: list[dict], pf_public: dict | None, today: date,
                 it["verdict"] = verdict.etf(it, it.get("_tech"), a, held.get(it["id"]), today)
             else:
                 it["verdict"] = verdict.stock(it, a, held.get(it["id"]), today)
+            if it["id"] in nominee:
+                it["verdict"]["nominee"] = True
+                it["verdict"].setdefault("info", []).insert(0, "借名登記：不是自己的錢，不計入資產與報酬率")
         except Exception as e:  # noqa: BLE001
             log.warning("%s 綜合訊號失敗：%s", it["id"], e)
 
@@ -218,7 +223,7 @@ def main(argv=None) -> int:
     # 先讀持股（永豐庫存同步），持股但不在自選清單的也一起算綜合訊號
     hs, broker_notes = broker.sync(holdings.load())
     watch_ids = {s.id for s in settings.stocks}
-    targets = list(settings.stocks) + [config.Stock(id=h.id, note="持股（不在自選清單）")
+    targets = list(settings.stocks) + [config.Stock(id=h.id, note="借名登記（不計入）" if h.nominee else "持股（不在自選清單）")
                                        for h in hs if h.id not in watch_ids]
     items = []
     for s in targets:
@@ -266,10 +271,14 @@ def main(argv=None) -> int:
 
     config.DOCS.mkdir(exist_ok=True)
     public_items = [{k: v for k, v in it.items() if not k.startswith("_")} for it in items]
+    idx = _safe(lambda: data.index_stats(now.date()), None, "加權指數一年高點")
     out = {"updated_at": now.strftime("%Y-%m-%d %H:%M"), "stocks": public_items,
-           "portfolio": holdings.public_view(pf) if pf else None}
+           "portfolio": holdings.public_view(pf) if pf else None, "index": idx}
     (config.DOCS / "data.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
     log.info("已寫入 docs/data.json（%d 檔）", len(items))
+    if pf:
+        src = "永豐" if broker.enabled() and not any("⚠️" in n for n in broker_notes) else "HOLDINGS"
+        _safe(lambda: finance_sync.push(pf["rows"], now.strftime("%Y-%m-%d"), src), False, "持股同步到財務平台")
 
     if not args.no_push and settings.signal_notify and items:
         msg = summary_message(items, now.strftime("%m/%d"))
