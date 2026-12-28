@@ -345,7 +345,7 @@ function mkQuote(price, prev, date, time){
 
 // 證交所 MIS 不允許網頁直接讀（瀏覽器會擋跨網域），所以經過你自己的 Cloudflare 轉接站。
 // 架好後把網址填在這裡（README「網頁即時股價」一節有步驟）；留空就退回排程抓的價格。
-const QUOTE_PROXY = "";
+const QUOTE_PROXY = "https://twquote.a0981755429.workers.dev";
 
 async function srcMis(stocks){
   const ex = stocks.map(s => `${s.market === "上櫃" ? "otc" : "tse"}_${s.id}.tw`).join("|");
