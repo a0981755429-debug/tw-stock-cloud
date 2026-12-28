@@ -2,7 +2,7 @@ name: 盤中提醒
 
 on:
   # 2026-12-28 停用排程：GitHub 排程幾乎都拖到收盤後才跑，盤中提醒實際發不出去；
-  # 到價改由收盤提醒（eod-alerts.yml，LINE）檢查。想恢復就把下面兩行的 # 拿掉。
+  # 到價改由收盤提醒（eod-alerts.yml，Telegram）檢查。想恢復就把下面兩行的 # 拿掉。
   # schedule:
   #   - cron: "*/10 1-5 * * 1-5"  # 台北時間 週一~五 09:00~13:50 每 10 分鐘
   workflow_dispatch:            # 手動，或外部排程（cron-job.org）呼叫

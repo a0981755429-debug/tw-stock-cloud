@@ -24,7 +24,7 @@
 
 signal_notify: true   # 每天盤後推播自選股的買賣訊號摘要（false = 關閉）
 
-# 收盤提醒（LINE，每個交易日傍晚最多一則；只通知、不下單）
+# 收盤提醒（Telegram，每個交易日傍晚最多一則；只通知、不下單）
 # 每一檔都套用這組預設，個股在 alert: 底下寫同名欄位可覆寫，寫 0 = 那檔關閉。
 # 上面的 above / below / change_pct 盤後也會用收盤價再檢查一次。
 alert_defaults:

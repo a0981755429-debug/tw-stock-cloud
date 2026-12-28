@@ -23,7 +23,7 @@ class Stock:
     yield_above: float | None = None  # ETF：殖利率（近一年配息 ÷ 現價）高於 N% 就通知（可考慮加碼）
     next_ex: str = ""                 # ETF：下次除息日（手動填，例如 2026-11-17）
     next_dps: float | None = None     # ETF：下次每股配息（手動填）
-    # ---- 以下只給「收盤提醒」（stockapp.eod_alerts，LINE）用；沒填 = 套用 alert_defaults，填 0 = 這檔關閉
+    # ---- 以下只給「收盤提醒」（stockapp.eod_alerts，Telegram）用；沒填 = 套用 alert_defaults，填 0 = 這檔關閉
     drawdown_pct: float | None = None   # 收盤價（還原除權息）比近 N 日高點回落超過 N% 就通知
     drawdown_days: int | None = None    # 高點回落看幾個交易日，預設 60
     add_on: dict | None = None          # 逢低加碼條件（全部符合才通知），格式見 watchlist.yml 說明

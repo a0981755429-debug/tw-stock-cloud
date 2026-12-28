@@ -1,10 +1,10 @@
-"""收盤提醒：回放 vs 手算、假日不誤發、斷線發異常、防洗版、資料解析、LINE 推播。"""
+"""收盤提醒：回放 vs 手算、假日不誤發、斷線發異常、防洗版、資料解析。"""
 from datetime import date, datetime
 
 import pandas as pd
 import pytest
 
-from stockapp import config, eod_alerts as ea, holdings, line, twse_openapi as tw
+from stockapp import config, eod_alerts as ea, holdings, twse_openapi as tw
 from stockapp.replay import replay, series_from_data
 
 TPE = ea.TPE
@@ -233,20 +233,9 @@ def test_before_market_close_checks_previous_day(env):
     assert ea.target_day(datetime(2026, 12, 28, 15, 0, tzinfo=TPE), hol) == date(2026, 12, 28)
 
 
-# ------------------------------------------------------------ LINE
-def test_line_push(monkeypatch):
+def test_send_retries_telegram_once(monkeypatch):
+    from stockapp import notify
     calls = []
-
-    class R:
-        def __init__(self, code):
-            self.status_code, self.text = code, ""
-    codes = iter([500, 409])
-    monkeypatch.setattr(line.requests, "post", lambda url, json, headers, timeout: calls.append((headers, json)) or R(next(codes)))
-    monkeypatch.setattr(line.time, "sleep", lambda s: None)
-    monkeypatch.setenv("LINE_CHANNEL_ACCESS_TOKEN", "t")
-    monkeypatch.setenv("LINE_USER_ID", "U1")
-    assert line.push("x" * 6000)
-    assert calls[0][0]["X-Line-Retry-Key"] == calls[1][0]["X-Line-Retry-Key"]   # 重試不會變兩則
-    assert len(calls[0][1]["messages"][0]["text"]) <= 5000 and calls[0][1]["to"] == "U1"
-    monkeypatch.delenv("LINE_USER_ID")
-    assert not line.configured()
+    monkeypatch.setattr(notify, "telegram", lambda t: calls.append(t) or len(calls) == 2)
+    monkeypatch.setattr(ea._time, "sleep", lambda s: None)
+    assert ea.send("hi") and len(calls) == 2

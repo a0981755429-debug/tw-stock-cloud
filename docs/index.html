@@ -227,7 +227,7 @@ function alertText(a){
   const d = (DATA && DATA.alert_defaults) || {}, dp = [];
   if (d.change_pct) dp.push(`單日漲跌 ±${d.change_pct}%`);
   if (d.drawdown_pct) dp.push(`距 ${d.drawdown_days || 60} 日高點回落 ${d.drawdown_pct}%`);
-  return own + (dp.length ? `。收盤後 LINE 另套預設：${dp.join("、")}（個股有寫就以個股為準）` : "");
+  return own + (dp.length ? `。收盤後 Telegram 另套預設：${dp.join("、")}（個股有寫就以個股為準）` : "");
 }
 
 function hasAnyTr(rows){ return rows.some(r => r.tr != null); }

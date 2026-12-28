@@ -1,4 +1,4 @@
-"""收盤提醒（第一版）：交易日傍晚檢查一次，所有觸發合併成「一則」LINE 訊息。只通知，不下單。
+"""收盤提醒（第一版）：交易日傍晚檢查一次，所有觸發合併成「一則」Telegram 訊息。只通知，不下單。
 
 規則（設定在 watchlist.yml，alert_defaults 是每檔的預設值）：
 1. 到價：收盤價 ≥ above / ≤ below；持股的停損停利（HOLDINGS secret）也算這類
@@ -27,7 +27,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from stockapp import config, data, holdings, line, notify, twse_openapi
+import time as _time
+
+from stockapp import config, data, holdings, notify, twse_openapi
 
 log = logging.getLogger("eod_alerts")
 TPE = timezone(timedelta(hours=8))
@@ -322,12 +324,13 @@ def _markets() -> dict[str, str]:
 
 
 def send(text: str) -> bool:
-    if line.configured():
-        if line.push(text):
+    """Telegram（TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID，跟其他推播共用）。失敗隔幾秒重試一次。"""
+    for i in range(2):
+        if notify.telegram(text):
             return True
-        log.warning("LINE 失敗，改用 Telegram 備援")
-        return notify.telegram("（LINE 推播失敗，改由 Telegram 傳送）\n\n" + text)
-    return notify.telegram(text)
+        if i == 0:
+            _time.sleep(10)
+    return False
 
 
 # ---------------------------------------------------------------- 主流程
@@ -429,7 +432,7 @@ def run(now: datetime, *, force: bool = False, dry_run: bool = False,
     if dry_run:
         return 0, msg
     if msg and not send(msg):
-        log.error("LINE / Telegram 都送不出去，狀態不更新，下次排程重試")
+        log.error("Telegram 送不出去，狀態不更新，下次排程重試")
         return 1, msg
     state["last_done"] = day.isoformat()
     save_json(state, state_path)
