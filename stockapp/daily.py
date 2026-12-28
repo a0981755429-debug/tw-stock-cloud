@@ -65,7 +65,8 @@ def build_stock(stock: config.Stock, info: dict, premiums: dict | None = None) -
         "industry": meta.get("industry", ""),
         "note": stock.note,
         "alert": {"above": stock.above, "below": stock.below, "change_pct": stock.change_pct,
-                  "yield_above": stock.yield_above},
+                  "yield_above": stock.yield_above, "drawdown_pct": stock.drawdown_pct,
+                  "drawdown_days": stock.drawdown_days, "add_on": stock.add_on},
         "signal": {"score": sig.score, "label": sig.label, "reasons": sig.reasons,
                    "events": sig.events, "indicators": sig.indicators},
         "close": None, "change_pct": None, "date": None, "chart": [],
@@ -273,7 +274,8 @@ def main(argv=None) -> int:
     public_items = [{k: v for k, v in it.items() if not k.startswith("_")} for it in items]
     idx = _safe(lambda: data.index_stats(now.date()), None, "加權指數一年高點")
     out = {"updated_at": now.strftime("%Y-%m-%d %H:%M"), "stocks": public_items,
-           "portfolio": holdings.public_view(pf) if pf else None, "index": idx}
+           "portfolio": holdings.public_view(pf) if pf else None, "index": idx,
+           "alert_defaults": settings.alert_defaults}
     (config.DOCS / "data.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
     log.info("已寫入 docs/data.json（%d 檔）", len(items))
     if pf:

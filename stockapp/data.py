@@ -233,12 +233,18 @@ def live_quotes(pairs: list[tuple[str, str]]) -> dict[str, Quote]:
     if not pairs:
         return {}
     ex = "|".join(f"{'otc' if m == 'tpex' else 'tse'}_{sid}.tw" for sid, m in pairs)
-    try:
-        r = requests.get(MIS_URL, params={"ex_ch": ex, "json": "1", "delay": "0"},
-                         headers=_UA, timeout=15)
-        msgs = r.json().get("msgArray") or []
-    except Exception as e:  # noqa: BLE001
-        log.warning("mis 即時報價失敗: %s", e)
+    # mis 的防火牆偶爾回 502「因為安全性考量」的 HTML（帶 Referer 時更常見），換標頭重試幾次
+    msgs = None
+    for i, headers in enumerate([{"User-Agent": _UA["User-Agent"]}, _UA, {"User-Agent": _UA["User-Agent"]}]):
+        try:
+            r = requests.get(MIS_URL, params={"ex_ch": ex, "json": "1", "delay": "0"},
+                             headers=headers, timeout=15)
+            msgs = r.json().get("msgArray") or []
+            break
+        except Exception as e:  # noqa: BLE001
+            log.warning("mis 即時報價失敗（第 %d 次）: %s", i + 1, type(e).__name__)
+            time.sleep(2 * (i + 1))
+    if msgs is None:
         return {}
     out = {}
     for m in msgs:

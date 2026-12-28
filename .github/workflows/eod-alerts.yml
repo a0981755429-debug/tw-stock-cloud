@@ -1,0 +1,55 @@
+name: 收盤提醒（Telegram）
+
+on:
+  schedule:
+    # 台北 週一~五 16:10 / 17:40 / 19:10。GitHub 排程常延遲，所以排三次；
+    # 程式會記錄「這個交易日處理過了」，不會重複推播。盤後更新（daily.yml）跑完也會順便跑一次。
+    - cron: "10 8 * * 1-5"
+    - cron: "40 9 * * 1-5"
+    - cron: "10 11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "今天處理過也重跑（會真的推播一則 Telegram）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # 只存 state/eod_alerts.json（代號＋規則＋日期）與休市日快取
+
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 檢查收盤提醒 → Telegram（合併一則）
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          HOLDINGS: ${{ secrets.HOLDINGS }}
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            python -m stockapp.eod_alerts --force
+          else
+            python -m stockapp.eod_alerts
+          fi
+      - name: 存檔
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in state/eod_alerts.json state/tw_holidays.json; do if [ -f "$f" ]; then git add "$f"; fi; done
+          git diff --cached --quiet && exit 0
+          git commit -m "收盤提醒紀錄 $(TZ=Asia/Taipei date '+%F %H:%M')"
+          git pull --rebase -X theirs origin main && git push
