@@ -32,6 +32,31 @@
 
    Secrets 是加密的，別人看不到，連你自己存了以後也看不到內容。
 
+### 2-1. 設定 LINE 收盤提醒（LINE Notify 已停用，改用 Messaging API）
+
+每個交易日傍晚（16:10 起，GitHub 排程常延遲，最晚盤後更新跑完時）把當天所有觸發合併成**一則** LINE。只通知、不下單。輕用量方案每月 200 則免費，一個月約 20 則。
+
+1. 到 [LINE Developers](https://developers.line.biz/console/) 用自己的 LINE 帳號登入 → 建立 Provider → 建立 **Messaging API** channel（會順便開一個 LINE 官方帳號，方案選免費的輕用量）。
+2. 用手機掃 channel 頁面「Messaging API」分頁的 QR code，把這個官方帳號加好友。
+3. 同一頁最下面按 **Channel access token › Issue**，複製下來。
+4. 「Basic settings」分頁最下面的 **Your user ID**（U 開頭 33 碼）也複製下來。
+5. GitHub › Settings › Secrets and variables › Actions 新增：`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_USER_ID`。金鑰只放這裡，不要貼進任何檔案。
+
+| 類別 | 條件 | 在哪裡設 |
+|---|---|---|
+| 到價 | 收盤價 ≥ `above` / ≤ `below`；持股停損停利 | `watchlist.yml`、`HOLDINGS` |
+| 單日漲跌 | 漲跌幅（相對參考價）超過 ±`change_pct`%，**預設 5%** | `alert_defaults`，個股可覆寫 |
+| 高點回落 | 收盤價比近 60 個交易日最高收盤價（**還原除權息**）回落 `drawdown_pct`%，**預設 10%** | 同上 |
+| 逢低加碼 | `add_on` 底下條件全部符合（沒設時用 `yield_above` 殖利率） | `watchlist.yml` |
+| 資料異常 | 當天抓不到收盤資料、某檔沒成交、還原股價抓不到 | 自動 |
+
+- **不洗版**：同一檔同一條件觸發後就暫停，要等條件不成立（價格回到區間外）才會再通知；上漲和下跌分開算。
+- **假日不發**：看證交所休市日表；表上沒有的臨時休市（颱風假）用加權指數的資料日期再確認一次。
+- **斷線**：證交所 OpenAPI 沒更新就改用證交所即時報價系統的收盤價並註明；兩邊都抓不到會發一則「今天沒有抓到收盤資料」，同一天只發一次，之後恢復會照常再發提醒。
+- 沒有觸發也會發「今天沒有觸發」當心跳，哪個交易日沒收到就是系統出問題（`alert_daily_summary: false` 可關掉）。
+- 沒設 LINE 或 LINE 送失敗時，改用 Telegram 送同一則。
+- 回放驗證：`python -m stockapp.replay --csv replay.csv` 用最近 60 個交易日重跑一次規則。
+
 ### 3. 設定持股（加密，不公開）
 
 持股的股數和成本放在 GitHub Secrets，**別人看不到**。網頁上只顯示報酬率和占比的百分比，金額只會用 Telegram 私訊給你。

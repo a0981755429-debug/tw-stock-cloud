@@ -59,6 +59,17 @@ jobs:
           else
             python -m stockapp.daily --no-push   # 手動 / 改自選股時只更新網頁，不推播
           fi
+      - name: 收盤提醒 → LINE（失敗不影響其他資料；同一交易日只發一次）
+        if: github.event_name == 'schedule' || inputs.once == true
+        continue-on-error: true
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          HOLDINGS: ${{ secrets.HOLDINGS }}
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+        run: python -m stockapp.eod_alerts
       - name: 分析師觀點（失敗不影響其他資料）
         continue-on-error: true
         env:
@@ -71,6 +82,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/data.json docs/analysts.json docs/finance/inbox.json
           git add state/reports_sent.json 2>/dev/null || true
+          for f in state/eod_alerts.json state/tw_holidays.json; do if [ -f "$f" ]; then git add "$f"; fi; done
           git diff --cached --quiet && exit 0
           git commit -m "盤後資料更新 $(TZ=Asia/Taipei date +%F)"
           git pull --rebase --autostash -X theirs origin main && git push   # 同時有別次更新時以這次的新資料為準

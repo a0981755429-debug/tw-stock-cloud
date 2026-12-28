@@ -216,8 +216,18 @@ function alertText(a){
   if (a.yield_above != null) parts.push(`殖利率高於 ${a.yield_above}%`);
   if (a.above != null) parts.push(`漲到 ${num(a.above)} 以上`);
   if (a.below != null) parts.push(`跌到 ${num(a.below)} 以下`);
-  if (a.change_pct != null) parts.push(`單日漲跌超過 ${a.change_pct}%`);
-  return parts.length ? "通知條件：" + parts.join("、") : "未設定價格提醒";
+  if (a.change_pct != null) parts.push(a.change_pct ? `單日漲跌超過 ${a.change_pct}%` : "不看單日漲跌");
+  if (a.drawdown_pct != null) parts.push(a.drawdown_pct ? `距近 ${a.drawdown_days || 60} 日高點回落 ${a.drawdown_pct}%` : "不看高點回落");
+  if (a.add_on) {
+    const L = {drawdown_pct: v => `回落 ≥ ${v}%`, below: v => `收盤 ≤ ${num(v)}`, drop_pct: v => `當天跌 ≥ ${v}%`,
+               below_ma: v => `低於 ${v} 日均線`, yield_above: v => `殖利率 ≥ ${v}%`, below_cost_pct: v => `低於成本 ${v}%`};
+    parts.push("逢低加碼（" + Object.entries(a.add_on).map(([k, v]) => (L[k] || (x => `${k} ${x}`))(v)).join("＋") + "）");
+  }
+  const own = parts.length ? "通知條件：" + parts.join("、") : "沒有個股條件";
+  const d = (DATA && DATA.alert_defaults) || {}, dp = [];
+  if (d.change_pct) dp.push(`單日漲跌 ±${d.change_pct}%`);
+  if (d.drawdown_pct) dp.push(`距 ${d.drawdown_days || 60} 日高點回落 ${d.drawdown_pct}%`);
+  return own + (dp.length ? `。收盤後 LINE 另套預設：${dp.join("、")}（個股有寫就以個股為準）` : "");
 }
 
 function hasAnyTr(rows){ return rows.some(r => r.tr != null); }
