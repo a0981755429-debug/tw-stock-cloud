@@ -8,3 +8,5 @@ holdings.yml
 shioaji.log
 *.log
 contracts/
+
+finance_guard.yml
