@@ -1,4 +1,4 @@
-"""③加碼推播與個股跌破價用的私人設定（GitHub Secret「FINANCE_GUARD」）。
+"""③加碼推播、個股跌破價與占比上限用的私人設定（GitHub Secret「FINANCE_GUARD」）。
 
 財務規劃台的資料整份加密，GitHub Actions 解不開，所以收盤提醒要用的個人數字另外放一個 Secret，
 內容是 YAML（金額只在 Secret 和 Telegram 私訊裡，不進公開程式、公開網頁或 Actions log）。
@@ -15,6 +15,8 @@
     reserve_min: 100000    # 預備金先到
     stop_below:            # 個股跌破價（財務平台「個股規則」的跌破價），收盤低於就提醒
       "1234": 100
+    max_weight:            # 個股占股票比重上限 %（財務平台「個股規則」的占比上限），超過就提醒
+      "1234": 30
 
 沒設這個 Secret 也會照常推播指數條件，只是預備金和③額度改寫「沒設定，請開財務平台看」。
 本機測試可以放在 repo 根目錄的 finance_guard.yml（已加進 .gitignore）。
@@ -46,6 +48,7 @@ class Guard:
     loan3_used: float | None = None
     asof: str = ""
     stop_below: dict[str, float] = field(default_factory=dict)
+    max_weight: dict[str, float] = field(default_factory=dict)
     configured: bool = False   # 有沒有讀到 Secret / 本機檔
 
     @property
@@ -79,8 +82,8 @@ def load(path: Path = LOCAL) -> Guard:
             if v is not None:
                 setattr(g, k, v)
         g.reserve, g.loan3_limit, g.loan3_used = (_f(raw.get(k)) for k in ("reserve", "loan3_limit", "loan3_used"))
-        g.stop_below = {str(k).strip(): float(v) for k, v in (raw.get("stop_below") or {}).items()
-                        if _f(v) is not None}
+        for k in ("stop_below", "max_weight"):
+            setattr(g, k, {str(i).strip(): _f(v) for i, v in (raw.get(k) or {}).items() if _f(v) is not None})
         return g
     except (yaml.YAMLError, ValueError, TypeError, AttributeError):
         log.warning("FINANCE_GUARD 格式不對，已略過")   # 不印內容，Actions log 是公開的

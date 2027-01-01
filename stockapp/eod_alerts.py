@@ -8,6 +8,8 @@
 4. 逢低加碼：add_on 底下的條件全部符合才通知（沒設 add_on 但有 yield_above 的，就用殖利率當條件）
 5. ③加碼（加權指數）：距一年高點跌超過門檻就通知，附預備金進度、③還能用多少（個人數字在 FINANCE_GUARD Secret）
 6. 個股跌破價：FINANCE_GUARD 的 stop_below（財務平台「個股規則」的跌破價），收盤低於就通知
+   個股占比上限：FINANCE_GUARD 的 max_weight（財務平台「個股規則」的占比上限 %），占股票比重超過就通知；
+   比重用盤後更新的持股占比（docs/data.json，跟財務平台同一份持股）換成當天收盤價重算，沒有再用 HOLDINGS
 7. 資料異常：當天沒抓到資料、某檔沒有收盤價、還原股價抓不到，都會寫進訊息；完全沒資料也會單獨通知
 
 防洗版：同一檔同一條規則觸發後就「關閉」，要等條件不成立（價格回到區間外）才重新啟用；
@@ -42,7 +44,7 @@ HOLIDAY_CACHE = config.ROOT / "state" / "tw_holidays.json"
 
 READY = time(14, 30)     # 這之前跑：看「上一個交易日」
 CUTOFF = time(17, 30)    # 這之後 OpenAPI 還沒更新就改用備援 / 發異常通知；之前就等下一次排程
-SECTIONS = ["③加碼", "到價", "單日漲跌", "高點回落", "逢低加碼"]
+SECTIONS = ["③加碼", "到價", "占比", "單日漲跌", "高點回落", "逢低加碼"]
 L3_STEP = 5     # ③加碼：跌幅每再深幾個百分點再通知一次
 L3_REARM = 5    # ③加碼：回到「門檻減幾個百分點」以內才重置（15% 門檻 → 10%）
 WEEK = "一二三四五六日"
@@ -236,6 +238,37 @@ def loan3_check(idx: dict | None, day: date, g: guard.Guard, st: dict) -> tuple[
         lines.append(f"（預備金、③是 {g.asof} 的數字，有變動請更新 Secret）")
     lines.append(f"跌幅每再深 {L3_STEP} 個百分點或 Secret 數字更新會再通知；距高點回到 {thr - L3_REARM:g}% 以內才重置。")
     return Cond("loan3", "③加碼", True, "\n".join(lines)), new, None
+
+
+def weights_today(rows: list[dict], closes: dict[str, float]) -> dict[str, float]:
+    """公開持股占比（百分比＋當時價格）換成當天收盤價重算；借名登記、沒有占比的不算。"""
+    vals = {}
+    for r in rows or []:
+        w, p0 = r.get("weight"), r.get("price")
+        if w is None or r.get("nominee"):
+            continue
+        p1 = closes.get(str(r["id"]))
+        vals[str(r["id"])] = w * (p1 / p0 if p0 and p1 else 1)
+    tot = sum(vals.values())
+    return {k: v / tot * 100 for k, v in vals.items()} if tot else {}
+
+
+def weights_from_holdings(hs: list[holdings.Holding], closes: dict[str, float]) -> dict[str, float]:
+    vals = {h.id: h.shares * closes[h.id] for h in hs if not h.nominee and h.id in closes}
+    tot = sum(vals.values())
+    return {k: v / tot * 100 for k, v in vals.items()} if tot else {}
+
+
+def weight_conds(weights: dict[str, float], limits: dict[str, float], names: dict[str, str]) -> dict[str, Cond]:
+    out = {}
+    for sid, lim in limits.items():
+        w = weights.get(sid)
+        if w is None:
+            continue
+        tag = f"{sid} {names.get(sid, '')}".strip()
+        out[sid] = Cond("P:maxw", "占比", w > lim,
+                        f"⚖️ {tag} 占股票 {w:.1f}%，超過你在個股規則設的上限 {lim:g}%，照財務平台「個股規則」的做法處理")
+    return out
 
 
 def step(stock_id: str, conds: list[Cond], off: dict, day: str) -> list[Cond]:
@@ -498,6 +531,25 @@ def run(now: datetime, *, force: bool = False, dry_run: bool = False,
             if cd.active is None and cd.missing:
                 skipped.setdefault((cd.section, cd.missing), []).append(s.id)
         hits += step(s.id, conds, off, day.isoformat())
+    if g.max_weight:
+        px = {k: v.close for k, v in fresh.items()}
+        for s in stocks:     # OpenAPI 沒有、改用 mis 的代號
+            q = mis_close(mis.get(s.id), day) if s.id not in px else None
+            if q is not None:
+                px[s.id] = q.close
+        rows = (load_json(config.DOCS / "data.json").get("portfolio") or {}).get("rows") or []
+        weights = weights_today(rows, px) or weights_from_holdings(list(hs.values()), px)
+        names = {**{str(r["id"]): r.get("name", "") for r in rows}, **{k: v.name for k, v in fresh.items()}}
+        wc = weight_conds(weights, g.max_weight, names)
+        for sid, cd in wc.items():
+            seen_keys.add(f"{sid}:{cd.key}")
+            hits += step(sid, [cd], off, day.isoformat())
+        for sid in g.max_weight:     # 這次算不到的先保留原本的防洗版狀態
+            seen_keys.add(f"{sid}:P:maxw")
+        if not weights:
+            anomalies.append("持股占比抓不到，個股占比上限沒檢查")
+        elif missing := [k for k in g.max_weight if k not in wc]:
+            anomalies.append(f"占比上限沒檢查（不在持股裡）：{'、'.join(missing)}")
     # 同一個原因合併成一行，避免二十幾行「沒檢查」
     for (sec, why), ids in skipped.items():
         anomalies.append(f"{sec}沒檢查（{why}）：{'、'.join(dict.fromkeys(ids))}")

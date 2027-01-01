@@ -344,11 +344,64 @@ def test_stop_below_in_eod_run_and_extra_ids_checked(env):
 
 def test_guard_secret_parsing(monkeypatch, tmp_path):
     monkeypatch.setenv("FINANCE_GUARD", "asof: 2027-01\nreserve: '30,000'\nloan3_limit: 1000000\n"
-                                        "loan3_used: 800000\neach: 40000\nstop_below:\n  '1234': 100\n")
+                                        "loan3_used: 800000\neach: 40000\nstop_below:\n  '1234': 100\n"
+                                        "max_weight:\n  '1234': 30\n")
     g = guard.load(tmp_path / "none.yml")
     assert g.configured and g.reserve == 30000 and g.each == 40000 and g.keep == 50000 and g.index_dd == 15
-    assert g.room == 150000 and g.stop_below == {"1234": 100.0}
+    assert g.room == 150000 and g.stop_below == {"1234": 100.0} and g.max_weight == {"1234": 30.0}
     monkeypatch.setenv("FINANCE_GUARD", "- not a dict")
     assert guard.load(tmp_path / "none.yml").configured is False
     monkeypatch.delenv("FINANCE_GUARD")
     assert guard.load(tmp_path / "none.yml") == guard.Guard()
+
+
+# ------------------------------------------------------------ 個股占比上限（FINANCE_GUARD max_weight）
+ROWS = [{"id": "2317", "name": "鴻海", "price": 200.0, "weight": 30.0, "nominee": False},
+        {"id": "00878", "name": "國泰永續高股息", "price": 20.0, "weight": 70.0, "nominee": False},
+        {"id": "2327", "name": "國巨", "price": 600.0, "weight": None, "nominee": True}]
+
+
+def test_weights_repriced_to_today_and_skip_nominee():
+    w = ea.weights_today(ROWS, {"2317": 180.0, "00878": 20.0, "2327": 700.0})
+    assert set(w) == {"2317", "00878"}
+    assert w["2317"] == pytest.approx(27 / 97 * 100)          # 30×0.9 ÷ (27+70)
+    assert ea.weights_today(ROWS, {})["2317"] == pytest.approx(30)   # 沒有當天價：照原占比
+    hs = [holdings.Holding("2317", 1000, 1, None, None), holdings.Holding("00878", 9000, 1, None, None),
+          holdings.Holding("2327", 1000, 1, None, None, nominee=True)]
+    w = ea.weights_from_holdings(hs, {"2317": 200.0, "00878": 20.0, "2327": 600.0})
+    assert w == {"2317": pytest.approx(200000 / 380000 * 100), "00878": pytest.approx(180000 / 380000 * 100)}
+
+
+def test_max_weight_fires_once_until_back_under_limit():
+    off, fired = {}, []
+    for day, w in enumerate([19, 21, 22, 20, 21, 24]):
+        c = ea.weight_conds({"2317": w}, {"2317": 20}, {"2317": "鴻海"})["2317"]
+        fired.append(bool(ea.step("2317", [c], off, str(day))))
+    assert fired == [False, True, False, False, True, False]    # 剛好 20% 不算超過，回到 20% 以下才重新啟用
+    c = ea.weight_conds({"2317": 29.34}, {"2317": 20}, {"2317": "鴻海"})["2317"]
+    assert c.text.startswith("⚖️ 2317 鴻海 占股票 29.3%，超過你在個股規則設的上限 20%")
+
+
+def test_max_weight_in_eod_run(env, monkeypatch):
+    d = date(2026, 12, 28)
+    env["closes"] = {**_close(200, 0, d), "00878": tw.Close("00878", "國泰永續高股息", 20, 0, d, "證交所")}
+    env["guard"] = guard.Guard(configured=True, max_weight={"2317": 20})
+    monkeypatch.setattr(ea, "load_json", lambda p: {"portfolio": {"rows": ROWS}} if p.name == "data.json"
+                        else ea.json.loads(p.read_text()) if p.exists() else {})
+    code, msg = env["run"](datetime(2026, 12, 28, 18, 0, tzinfo=TPE))
+    assert "【占比】\n⚖️ 2317 鴻海 占股票 30.0%" in msg
+    assert "2317:P:maxw" in env["state"]()["off"]
+    env["closes"] = {**_close(201, 1, date(2026, 12, 29)),
+                     "00878": tw.Close("00878", "國泰永續高股息", 20, 0, date(2026, 12, 29), "證交所")}
+    code, msg = env["run"](datetime(2026, 12, 29, 18, 0, tzinfo=TPE))
+    assert "【占比】" not in msg                                   # 還是超過：不重複推
+
+
+def test_max_weight_without_portfolio_is_an_anomaly(env, monkeypatch):
+    d = date(2026, 12, 28)
+    env["closes"] = _close(200, 0, d)
+    env["guard"] = guard.Guard(configured=True, max_weight={"2317": 20})
+    monkeypatch.setattr(ea, "load_json", lambda p: {} if p.name == "data.json"
+                        else ea.json.loads(p.read_text()) if p.exists() else {})
+    code, msg = env["run"](datetime(2026, 12, 28, 18, 0, tzinfo=TPE))
+    assert "持股占比抓不到，個股占比上限沒檢查" in msg
