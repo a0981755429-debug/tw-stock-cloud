@@ -6,9 +6,15 @@
 3. 高點回落：收盤價比近 drawdown_days（預設 60）個交易日的最高收盤價回落 ≥ drawdown_pct（預設 10%），
    歷史價格用還原除權息價，除息當天不會因為扣掉股利就被當成大跌
 4. 逢低加碼：add_on 底下的條件全部符合才通知（沒設 add_on 但有 yield_above 的，就用殖利率當條件）
-5. 資料異常：當天沒抓到資料、某檔沒有收盤價、還原股價抓不到，都會寫進訊息；完全沒資料也會單獨通知
+5. ③加碼（加權指數）：距一年高點跌超過門檻就通知，附預備金進度、③還能用多少（個人數字在 FINANCE_GUARD Secret）
+6. 個股跌破價：FINANCE_GUARD 的 stop_below（財務平台「個股規則」的跌破價），收盤低於就通知
+   個股占比上限：FINANCE_GUARD 的 max_weight（財務平台「個股規則」的占比上限 %），占股票比重超過就通知；
+   比重用盤後更新的持股占比（docs/data.json，跟財務平台同一份持股）換成當天收盤價重算，沒有再用 HOLDINGS
+7. 資料異常：當天沒抓到資料、某檔沒有收盤價、還原股價抓不到，都會寫進訊息；完全沒資料也會單獨通知
 
-防洗版：同一檔同一條規則觸發後就「關閉」，要等條件不成立（價格回到區間外）才重新啟用，
+防洗版：同一檔同一條規則觸發後就「關閉」，要等條件不成立（價格回到區間外）才重新啟用；
+③加碼另外算：第一次到門檻通知，之後跌幅每再深 5 個百分點、或 Secret 的數字更新（asof 改了）才再通知，
+指數回到距高點 10% 以內才重置，
 狀態存在 state/eod_alerts.json（只有代號、規則名稱、日期，沒有張數金額）。
 
 資料：證交所 / 櫃買中心 OpenAPI 每日收盤；OpenAPI 沒更新時改用證交所 mis 的收盤價並註明。
@@ -29,7 +35,7 @@ import pandas as pd
 
 import time as _time
 
-from stockapp import config, data, holdings, notify, twse_openapi
+from stockapp import config, data, guard, holdings, notify, twse_openapi
 
 log = logging.getLogger("eod_alerts")
 TPE = timezone(timedelta(hours=8))
@@ -38,7 +44,9 @@ HOLIDAY_CACHE = config.ROOT / "state" / "tw_holidays.json"
 
 READY = time(14, 30)     # 這之前跑：看「上一個交易日」
 CUTOFF = time(17, 30)    # 這之後 OpenAPI 還沒更新就改用備援 / 發異常通知；之前就等下一次排程
-SECTIONS = ["到價", "單日漲跌", "高點回落", "逢低加碼"]
+SECTIONS = ["③加碼", "到價", "占比", "單日漲跌", "高點回落", "逢低加碼"]
+L3_STEP = 5     # ③加碼：跌幅每再深幾個百分點再通知一次
+L3_REARM = 5    # ③加碼：回到「門檻減幾個百分點」以內才重置（15% 門檻 → 10%）
 WEEK = "一二三四五六日"
 
 
@@ -97,7 +105,8 @@ def _md(s: str) -> str:
     return f"{int(s[5:7])}/{int(s[8:10])}" if len(s) >= 10 else s
 
 
-def conditions(d: DayData, cfg: dict, holding: holdings.Holding | None = None) -> list[Cond]:
+def conditions(d: DayData, cfg: dict, holding: holdings.Holding | None = None,
+               stop_below: float | None = None) -> list[Cond]:
     out: list[Cond] = []
     tag = f"{d.id} {d.name}".strip()
     c = d.close
@@ -110,6 +119,9 @@ def conditions(d: DayData, cfg: dict, holding: holdings.Holding | None = None) -
             out.append(Cond("H:stop", "到價", c <= holding.stop_loss, f"🛑 停損：{tag} 收 {c:g}，跌破 {holding.stop_loss:g}"))
         if holding.take_profit is not None:
             out.append(Cond("H:take", "到價", c >= holding.take_profit, f"💰 停利：{tag} 收 {c:g}，達到 {holding.take_profit:g}"))
+    if stop_below is not None:   # 跟財務平台「個股規則」一樣：收盤「低於」才算跌破
+        out.append(Cond("P:below", "到價", c < stop_below,
+                        f"⚠️ {tag} 收 {c:g}，跌破你在個股規則設的 {stop_below:g}，照財務平台「個股規則」的做法處理"))
 
     thr = cfg.get("change_pct")
     if thr:
@@ -179,6 +191,84 @@ def add_on_cond(d: DayData, add: dict, days: int, holding: holdings.Holding | No
     if miss:
         return Cond("add", "逢低加碼", None, "", "、".join(miss))
     return Cond("add", "逢低加碼", ok, f"🟢 {d.id} {d.name} 收 {d.close:g}，符合加碼條件：" + "；".join(why))
+
+
+def _n(v: float) -> str:
+    return f"{v:,.0f}"
+
+
+def loan3_check(idx: dict | None, day: date, g: guard.Guard, st: dict) -> tuple[Cond | None, dict, str | None]:
+    """③加碼：回傳 (要通知的 Cond 或 None, 新狀態, 資料異常)。只通知，不下單、不改規則。
+
+    狀態只存跌幅級距、開始日、Secret 的 asof，不存任何金額。
+    """
+    if not idx or idx.get("date") != day.isoformat() or idx.get("dd_pct") is None:
+        return None, st, "加權指數一年高點抓不到（或不是當天資料），③加碼沒檢查"
+    dd, thr = -float(idx["dd_pct"]), g.index_dd
+    if dd < thr - L3_REARM:
+        return None, {}, None                       # 回到距高點門檻減 5% 以內：重置
+    if dd < thr:
+        return None, st, None                       # 在重置線和門檻之間：維持原狀
+    band = int((dd - thr) // L3_STEP)
+    prev = st.get("band")
+    notify = prev is None or band > prev or st.get("asof", "") != g.asof
+    new = {"band": band if prev is None else max(band, prev), "since": st.get("since") or day.isoformat(),
+           "asof": g.asof}
+    if not notify:
+        return None, new, None
+
+    lines = [f"📉 加權指數 {_n(idx['close'])}（{_md(idx['date'])}）距一年高點 {_n(idx['high_1y'])}"
+             f"（{_md(idx.get('high_date', ''))}）跌 {dd:.1f}%，到達③加碼門檻 {thr:g}%"]
+    ef_ok = room_ok = None
+    if g.reserve is not None:
+        ef_ok = g.reserve >= g.reserve_min
+        lines.append(f"・預備金 {_n(g.reserve)}／門檻 {_n(g.reserve_min)}：{'已到' if ef_ok else '還沒到'}")
+    if g.room is not None:
+        room_ok = g.room > 0
+        left = g.loan3_limit - g.loan3_used
+        lines.append(f"・③剩 {_n(left)}，保留 {_n(g.keep)} 後可用 {_n(g.room)}")
+    if ef_ok is None or room_ok is None:
+        lines.append("→ 預備金或③額度沒設定（FINANCE_GUARD），請開財務平台「貸款」分頁的③加碼守門卡確認。")
+    elif ef_ok and room_ok:
+        lines.append(f"→ 三項都過：這次最多動用③ {_n(min(g.each, g.room))}，只買 ETF。要不要買由你決定。")
+    else:
+        why = "、".join(t for t, ok in (("預備金還沒到門檻", ef_ok), ("③沒有可用額度", room_ok)) if not ok)
+        lines.append(f"→ {why}，照規則先不動用③。")
+    if g.configured and g.asof:
+        lines.append(f"（預備金、③是 {g.asof} 的數字，有變動請更新 Secret）")
+    lines.append(f"跌幅每再深 {L3_STEP} 個百分點或 Secret 數字更新會再通知；距高點回到 {thr - L3_REARM:g}% 以內才重置。")
+    return Cond("loan3", "③加碼", True, "\n".join(lines)), new, None
+
+
+def weights_today(rows: list[dict], closes: dict[str, float]) -> dict[str, float]:
+    """公開持股占比（百分比＋當時價格）換成當天收盤價重算；借名登記、沒有占比的不算。"""
+    vals = {}
+    for r in rows or []:
+        w, p0 = r.get("weight"), r.get("price")
+        if w is None or r.get("nominee"):
+            continue
+        p1 = closes.get(str(r["id"]))
+        vals[str(r["id"])] = w * (p1 / p0 if p0 and p1 else 1)
+    tot = sum(vals.values())
+    return {k: v / tot * 100 for k, v in vals.items()} if tot else {}
+
+
+def weights_from_holdings(hs: list[holdings.Holding], closes: dict[str, float]) -> dict[str, float]:
+    vals = {h.id: h.shares * closes[h.id] for h in hs if not h.nominee and h.id in closes}
+    tot = sum(vals.values())
+    return {k: v / tot * 100 for k, v in vals.items()} if tot else {}
+
+
+def weight_conds(weights: dict[str, float], limits: dict[str, float], names: dict[str, str]) -> dict[str, Cond]:
+    out = {}
+    for sid, lim in limits.items():
+        w = weights.get(sid)
+        if w is None:
+            continue
+        tag = f"{sid} {names.get(sid, '')}".strip()
+        out[sid] = Cond("P:maxw", "占比", w > lim,
+                        f"⚖️ {tag} 占股票 {w:.1f}%，超過你在個股規則設的上限 {lim:g}%，照財務平台「個股規則」的做法處理")
+    return out
 
 
 def step(stock_id: str, conds: list[Cond], off: dict, day: str) -> list[Cond]:
@@ -270,6 +360,21 @@ def fetch_mis(ids_markets: list[tuple[str, str]]) -> dict[str, data.Quote]:
     return data.live_quotes(ids_markets + [("t00", "twse")])
 
 
+def fetch_index(day: date) -> dict | None:
+    """加權指數收盤與一年高點（data.index_stats）；抓不到當天的改用盤後存的 docs/data.json。"""
+    try:
+        idx = data.index_stats(day)
+    except Exception as e:  # noqa: BLE001
+        log.warning("加權指數一年高點失敗：%s", e)
+        idx = None
+    if idx and idx.get("date") == day.isoformat():
+        return idx
+    cached = load_json(config.DOCS / "data.json").get("index")
+    if cached and cached.get("date") == day.isoformat():
+        return cached
+    return idx
+
+
 def fetch_adjusted(stock_id: str, market: str) -> pd.Series:
     """還原除權息收盤價（index = 日期）。yfinance auto_adjust，失敗改 FinMind 還原股價。"""
     h = data._history_yfinance(stock_id, market)
@@ -339,6 +444,7 @@ def run(now: datetime, *, force: bool = False, dry_run: bool = False,
     """回傳 (exit code, 這次要送出的訊息)。"""
     settings = config.load()
     hs = {h.id: h for h in holdings.load()}
+    g = guard.load()
     state = load_json(state_path)
     hol = load_holidays(holiday_path)
     day = target_day(now, hol)
@@ -346,7 +452,10 @@ def run(now: datetime, *, force: bool = False, dry_run: bool = False,
         log.info("%s 已處理過，結束", day)
         return 0, None
 
-    stocks = list(settings.stocks) + [config.Stock(id=h) for h in hs if h not in {s.id for s in settings.stocks}]
+    stocks = list(settings.stocks)
+    for sid in list(hs) + list(g.stop_below):
+        if sid not in {s.id for s in stocks}:
+            stocks.append(config.Stock(id=sid))
     markets = _markets()
     pairs = [(s.id, markets.get(s.id, "twse")) for s in stocks]
     late = now.date() > day or now.time() >= CUTOFF or force
@@ -416,19 +525,44 @@ def run(now: datetime, *, force: bool = False, dry_run: bool = False,
                 log.warning("%s 還原股價失敗：%s", s.id, e)
         d = DayData(s.id, c.name if c.name != s.id else "", c.close, c.change_pct, closes_hist, dates,
                     ttm.get(s.id), h.avg_cost if h else None)
-        conds = conditions(d, cfg, h)
+        conds = conditions(d, cfg, h, g.stop_below.get(s.id))
         for cd in conds:
             seen_keys.add(f"{s.id}:{cd.key}")
             if cd.active is None and cd.missing:
                 skipped.setdefault((cd.section, cd.missing), []).append(s.id)
         hits += step(s.id, conds, off, day.isoformat())
+    if g.max_weight:
+        px = {k: v.close for k, v in fresh.items()}
+        for s in stocks:     # OpenAPI 沒有、改用 mis 的代號
+            q = mis_close(mis.get(s.id), day) if s.id not in px else None
+            if q is not None:
+                px[s.id] = q.close
+        rows = (load_json(config.DOCS / "data.json").get("portfolio") or {}).get("rows") or []
+        weights = weights_today(rows, px) or weights_from_holdings(list(hs.values()), px)
+        names = {**{str(r["id"]): r.get("name", "") for r in rows}, **{k: v.name for k, v in fresh.items()}}
+        wc = weight_conds(weights, g.max_weight, names)
+        for sid, cd in wc.items():
+            seen_keys.add(f"{sid}:{cd.key}")
+            hits += step(sid, [cd], off, day.isoformat())
+        for sid in g.max_weight:     # 這次算不到的先保留原本的防洗版狀態
+            seen_keys.add(f"{sid}:P:maxw")
+        if not weights:
+            anomalies.append("持股占比抓不到，個股占比上限沒檢查")
+        elif missing := [k for k in g.max_weight if k not in wc]:
+            anomalies.append(f"占比上限沒檢查（不在持股裡）：{'、'.join(missing)}")
     # 同一個原因合併成一行，避免二十幾行「沒檢查」
     for (sec, why), ids in skipped.items():
         anomalies.append(f"{sec}沒檢查（{why}）：{'、'.join(dict.fromkeys(ids))}")
     # 刪掉已經不存在的規則（改設定 / 刪股票），之後重新設定時會重新啟用
     state["off"] = {k: v for k, v in off.items() if k in seen_keys}
+    l3, state["loan3"], l3_err = loan3_check(fetch_index(day), day, g, state.get("loan3") or {})
+    if l3 is not None:
+        hits.insert(0, l3)
+    if l3_err:
+        anomalies.append(l3_err)
     msg = build_message(day, hits, anomalies, checked, settings.alert_daily_summary)
-    log.info("%s：檢查 %d 檔、觸發 %d 則、異常 %d 則", day, checked, len(hits), len(anomalies))
+    log.info("%s：檢查 %d 檔、觸發 %d 則（③加碼 %s）、異常 %d 則", day, checked, len(hits),
+             "有" if l3 else "無", len(anomalies))
     if dry_run:
         return 0, msg
     if msg and not send(msg):

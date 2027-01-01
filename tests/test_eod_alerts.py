@@ -4,7 +4,7 @@ from datetime import date, datetime
 import pandas as pd
 import pytest
 
-from stockapp import config, eod_alerts as ea, holdings, twse_openapi as tw
+from stockapp import config, eod_alerts as ea, guard, holdings, twse_openapi as tw
 from stockapp.replay import replay, series_from_data
 
 TPE = ea.TPE
@@ -152,10 +152,20 @@ def env(monkeypatch, tmp_path):
         return st["closes"], []
     monkeypatch.setattr(ea, "fetch_closes", fc)
     monkeypatch.setattr(ea, "fetch_mis", lambda pairs: st["mis"])
+    st["dd"] = -5.0         # 加權指數距一年高點（預設沒到③門檻）
+    st["guard"] = guard.Guard()
+    monkeypatch.setattr(ea, "fetch_index", lambda d: _idx(d, st["dd"]))
+    monkeypatch.setattr(guard, "load", lambda *a: st["guard"])
     kw = {"state_path": tmp_path / "s.json", "holiday_path": tmp_path / "h.json"}
     st["run"] = lambda now, **k: ea.run(now, **kw, **k)
     st["state"] = lambda: ea.load_json(tmp_path / "s.json")
     return st
+
+
+def _idx(d, dd):
+    hi = 50000.0
+    return {"close": round(hi * (1 + dd / 100), 2), "date": d.isoformat(), "high_1y": hi,
+            "high_date": "2026-10-06", "dd_pct": dd, "src": "test"}
 
 
 def _close(px, chg, d):
@@ -239,3 +249,159 @@ def test_send_retries_telegram_once(monkeypatch):
     monkeypatch.setattr(notify, "telegram", lambda t: calls.append(t) or len(calls) == 2)
     monkeypatch.setattr(ea._time, "sleep", lambda s: None)
     assert ea.send("hi") and len(calls) == 2
+
+
+# ------------------------------------------------------------ ③加碼（加權指數）
+G = guard.Guard(configured=True, asof="2027-01", reserve=30000, loan3_limit=1000000, loan3_used=800000)
+
+
+def test_loan3_first_hit_then_only_deeper_bands():
+    d, st, sent = date(2026, 12, 28), {}, []
+    for dd in [-12, -16, -18, -19.9, -21, -17, -24, -26]:
+        c, st, err = ea.loan3_check(_idx(d, dd), d, G, st)
+        assert err is None
+        sent.append(c is not None)
+    # 16% 第一次到門檻；21% 進下一級；24% 還在同一級；26% 再下一級
+    assert sent == [False, True, False, False, True, False, False, True]
+    assert st["band"] == 2 and "30000" not in str(st) and "reserve" not in st   # 狀態不存金額
+
+
+def test_loan3_rearms_only_below_reset_line():
+    d = date(2026, 12, 28)
+    _, st, _ = ea.loan3_check(_idx(d, -16), d, G, {})
+    c, st, _ = ea.loan3_check(_idx(d, -11), d, G, st)          # 10%~15%：不重置、不通知
+    assert c is None and st.get("band") == 0
+    c, st, _ = ea.loan3_check(_idx(d, -16), d, G, st)
+    assert c is None
+    _, st, _ = ea.loan3_check(_idx(d, -9), d, G, st)           # 回到 10% 以內：重置
+    assert st == {}
+    c, st, _ = ea.loan3_check(_idx(d, -16), d, G, st)
+    assert c is not None
+
+
+def test_loan3_new_secret_numbers_notify_again():
+    d = date(2026, 12, 28)
+    c, st, _ = ea.loan3_check(_idx(d, -24), d, G, {})
+    assert "預備金還沒到門檻，照規則先不動用③" in c.text
+    g2 = guard.Guard(configured=True, asof="2027-03", reserve=120000, loan3_limit=1000000, loan3_used=800000)
+    c, st, _ = ea.loan3_check(_idx(d, -24), d, g2, st)
+    assert c is not None and "三項都過：這次最多動用③ 50,000，只買 ETF" in c.text
+    assert "③剩 200,000，保留 50,000 後可用 150,000" in c.text and "2027-03 的數字" in c.text
+
+
+def test_loan3_message_without_secret_and_no_room():
+    d = date(2026, 12, 28)
+    c, _, _ = ea.loan3_check(_idx(d, -24), d, guard.Guard(), {})
+    assert "跌 24.0%，到達③加碼門檻 15%" in c.text and "沒設定（FINANCE_GUARD）" in c.text
+    tight = guard.Guard(configured=True, reserve=150000, loan3_limit=1000000, loan3_used=980000)
+    c, _, _ = ea.loan3_check(_idx(d, -24), d, tight, {})
+    assert "可用 0" in c.text and "③沒有可用額度，照規則先不動用③" in c.text
+    near = guard.Guard(configured=True, reserve=150000, loan3_limit=1000000, loan3_used=920000)
+    c, _, _ = ea.loan3_check(_idx(d, -24), d, near, {})
+    assert "這次最多動用③ 30,000" in c.text          # 可用 30,000 < 每次上限 50,000
+
+
+def test_loan3_stale_or_missing_index_is_an_anomaly():
+    d = date(2026, 12, 28)
+    c, st, err = ea.loan3_check(_idx(date(2026, 12, 24), -24), d, G, {"band": 1})
+    assert c is None and st == {"band": 1} and "③加碼沒檢查" in err
+    assert ea.loan3_check(None, d, G, {})[2]
+
+
+def test_loan3_pushed_with_eod_message_once(env):
+    d = date(2026, 12, 28)
+    env["closes"] = _close(250, 0, d)
+    env["dd"] = -24.0
+    env["guard"] = G
+    code, msg = env["run"](datetime(2026, 12, 28, 18, 0, tzinfo=TPE))
+    assert code == 0 and msg.index("【③加碼】") < msg.index("只是提醒")
+    assert env["state"]()["loan3"]["band"] == 1
+    env["closes"] = _close(251, 1, date(2026, 12, 29))
+    env["dd"] = -23.5
+    env["run"](datetime(2026, 12, 29, 18, 0, tzinfo=TPE))   # 隔天還在同一級：不再推③
+    assert len(env["sent"]) == 2 and "③加碼" not in env["sent"][1]
+
+
+# ------------------------------------------------------------ 個股跌破價（FINANCE_GUARD stop_below）
+def test_stop_below_fires_once_strictly_below():
+    cfg = {"above": None, "below": 228, "change_pct": None, "drawdown_pct": None, "drawdown_days": 60, "add_on": None}
+    off, fired = {}, []
+    for day, px in enumerate([207, 200, 199.5, 198, 201, 199]):
+        hits = ea.step("2317", ea.conditions(_day(px), cfg, None, 200), off, str(day))
+        fired.append([h.key for h in hits if h.key == "P:below"])
+    assert fired == [[], [], ["P:below"], [], [], ["P:below"]]
+    c = [x for x in ea.conditions(_day(199.5), cfg, None, 200) if x.key == "P:below"][0]
+    assert "跌破你在個股規則設的 200" in c.text and c.section == "到價"
+
+
+def test_stop_below_in_eod_run_and_extra_ids_checked(env):
+    d = date(2026, 12, 28)
+    env["closes"] = {**_close(199, -2, d), "1234": tw.Close("1234", "測試", 90, 0, d, "證交所")}
+    env["guard"] = guard.Guard(configured=True, stop_below={"2317": 200, "1234": 100})
+    code, msg = env["run"](datetime(2026, 12, 28, 18, 0, tzinfo=TPE))
+    assert "2317 鴻海 收 199，跌破你在個股規則設的 200" in msg and "1234 測試 收 90，跌破" in msg
+
+
+def test_guard_secret_parsing(monkeypatch, tmp_path):
+    monkeypatch.setenv("FINANCE_GUARD", "asof: 2027-01\nreserve: '30,000'\nloan3_limit: 1000000\n"
+                                        "loan3_used: 800000\neach: 40000\nstop_below:\n  '1234': 100\n"
+                                        "max_weight:\n  '1234': 30\n")
+    g = guard.load(tmp_path / "none.yml")
+    assert g.configured and g.reserve == 30000 and g.each == 40000 and g.keep == 50000 and g.index_dd == 15
+    assert g.room == 150000 and g.stop_below == {"1234": 100.0} and g.max_weight == {"1234": 30.0}
+    monkeypatch.setenv("FINANCE_GUARD", "- not a dict")
+    assert guard.load(tmp_path / "none.yml").configured is False
+    monkeypatch.delenv("FINANCE_GUARD")
+    assert guard.load(tmp_path / "none.yml") == guard.Guard()
+
+
+# ------------------------------------------------------------ 個股占比上限（FINANCE_GUARD max_weight）
+ROWS = [{"id": "2317", "name": "鴻海", "price": 200.0, "weight": 30.0, "nominee": False},
+        {"id": "00878", "name": "國泰永續高股息", "price": 20.0, "weight": 70.0, "nominee": False},
+        {"id": "2327", "name": "國巨", "price": 600.0, "weight": None, "nominee": True}]
+
+
+def test_weights_repriced_to_today_and_skip_nominee():
+    w = ea.weights_today(ROWS, {"2317": 180.0, "00878": 20.0, "2327": 700.0})
+    assert set(w) == {"2317", "00878"}
+    assert w["2317"] == pytest.approx(27 / 97 * 100)          # 30×0.9 ÷ (27+70)
+    assert ea.weights_today(ROWS, {})["2317"] == pytest.approx(30)   # 沒有當天價：照原占比
+    hs = [holdings.Holding("2317", 1000, 1, None, None), holdings.Holding("00878", 9000, 1, None, None),
+          holdings.Holding("2327", 1000, 1, None, None, nominee=True)]
+    w = ea.weights_from_holdings(hs, {"2317": 200.0, "00878": 20.0, "2327": 600.0})
+    assert w == {"2317": pytest.approx(200000 / 380000 * 100), "00878": pytest.approx(180000 / 380000 * 100)}
+
+
+def test_max_weight_fires_once_until_back_under_limit():
+    off, fired = {}, []
+    for day, w in enumerate([19, 21, 22, 20, 21, 24]):
+        c = ea.weight_conds({"2317": w}, {"2317": 20}, {"2317": "鴻海"})["2317"]
+        fired.append(bool(ea.step("2317", [c], off, str(day))))
+    assert fired == [False, True, False, False, True, False]    # 剛好 20% 不算超過，回到 20% 以下才重新啟用
+    c = ea.weight_conds({"2317": 29.34}, {"2317": 20}, {"2317": "鴻海"})["2317"]
+    assert c.text.startswith("⚖️ 2317 鴻海 占股票 29.3%，超過你在個股規則設的上限 20%")
+
+
+def test_max_weight_in_eod_run(env, monkeypatch):
+    d = date(2026, 12, 28)
+    env["closes"] = {**_close(200, 0, d), "00878": tw.Close("00878", "國泰永續高股息", 20, 0, d, "證交所")}
+    env["guard"] = guard.Guard(configured=True, max_weight={"2317": 20})
+    monkeypatch.setattr(ea, "load_json", lambda p: {"portfolio": {"rows": ROWS}} if p.name == "data.json"
+                        else ea.json.loads(p.read_text()) if p.exists() else {})
+    code, msg = env["run"](datetime(2026, 12, 28, 18, 0, tzinfo=TPE))
+    assert "【占比】\n⚖️ 2317 鴻海 占股票 30.0%" in msg
+    assert "2317:P:maxw" in env["state"]()["off"]
+    env["closes"] = {**_close(201, 1, date(2026, 12, 29)),
+                     "00878": tw.Close("00878", "國泰永續高股息", 20, 0, date(2026, 12, 29), "證交所")}
+    code, msg = env["run"](datetime(2026, 12, 29, 18, 0, tzinfo=TPE))
+    assert "【占比】" not in msg                                   # 還是超過：不重複推
+
+
+def test_max_weight_without_portfolio_is_an_anomaly(env, monkeypatch):
+    d = date(2026, 12, 28)
+    env["closes"] = _close(200, 0, d)
+    env["guard"] = guard.Guard(configured=True, max_weight={"2317": 20})
+    monkeypatch.setattr(ea, "load_json", lambda p: {} if p.name == "data.json"
+                        else ea.json.loads(p.read_text()) if p.exists() else {})
+    code, msg = env["run"](datetime(2026, 12, 28, 18, 0, tzinfo=TPE))
+    assert "持股占比抓不到，個股占比上限沒檢查" in msg
