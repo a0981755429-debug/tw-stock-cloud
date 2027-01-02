@@ -34,3 +34,39 @@ def test_build_update_marks_nominee_and_rounds():
 
 def test_push_skips_without_rows():
     assert finance_sync.push([], "2026-12-11", "永豐") is False
+
+
+def test_source_and_time_metadata():
+    op = finance_sync.build_update([{"id": "FAKE", "shares": 10, "cost": 100}], "2026-12-31", "永豐")["ops"][0]
+    assert op["source"] == "永豐"
+    assert op["asof"] == "2026-12-31"
+    assert op["observedAt"]
+
+
+def test_fallback_does_not_touch_inbox(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("should not inspect vault or run node")
+    monkeypatch.setattr(finance_sync, "build_update", fail)
+    assert finance_sync.push([{"id": "FAKE", "shares": 10, "cost": 100}], "2026-12-31", "HOLDINGS") is False
+
+
+def test_invalid_broker_rows_do_not_touch_inbox(monkeypatch):
+    for rows in ([{"id": "FAKE", "shares": -1, "cost": 100}], [{"id":"FAKE","cost":100}], [{"id":"FAKE","shares":float("nan"),"cost":100}]):
+        assert finance_sync.push(rows, "2026-12-31", "永豐") is False
+
+
+def test_valid_sync_keeps_previous_items(monkeypatch, tmp_path):
+    import json
+    from types import SimpleNamespace
+    vault = tmp_path / "vault.json"
+    vault.write_text(json.dumps({"pub": {"mock": True}}))
+    monkeypatch.setattr(finance_sync, "VAULT", vault)
+    monkeypatch.setattr(finance_sync, "INBOX", tmp_path / "inbox.json")
+    monkeypatch.setattr(finance_sync.shutil, "which", lambda _: "node")
+    def run(args, **kwargs):
+        assert "--replace" not in args
+        update = json.loads(__import__("pathlib").Path(args[3]).read_text())
+        assert update["ops"][0]["source"] == "永豐"
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(finance_sync.subprocess, "run", run)
+    assert finance_sync.push([{"id":"FAKE","shares":10,"cost":100}], "2026-12-31", "永豐") is True
