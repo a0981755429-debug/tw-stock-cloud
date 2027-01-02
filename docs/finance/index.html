@@ -166,6 +166,7 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
   <nav class="snav" id="snav" role="tablist"></nav>
 </header>
 <div id="banner" hidden></div>
+<div id="draftRecovery" class="card" hidden><p class="hint">有來源版本不同或無法確認的舊草稿。為避免覆蓋，暫停儲存。請先下載加密備份，核對舊草稿後才可解除；新版資料已另外載入。</p><div class="row"><button class="btn" id="draftDownload">下載舊草稿（加密）</button><button class="btn ghost" id="draftRelease">確認已備份，解除暫停</button></div></div>
 <main>
 
 <section id="p-overview">
@@ -368,7 +369,7 @@ let D=null, KEY=null, SALT=null, ITER=310000, PRICES={}, DIVS={}, REV={}, INDEX=
 const S=()=>D.settings;
 
 /* ========== 加密與載入 ========== */
-const b64=u8=>btoa(String.fromCharCode(...u8));
+const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode(...u8.subarray(i,i+8192));return btoa(s);};
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function derive(pass,salt,iter,extractable){
   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
@@ -384,7 +385,7 @@ const ls={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,
    金鑰：ECDH P-256。私鑰只存在加密的資料裡（D.inboxKey.priv），公鑰隨 vault.json 公開（pub 欄位）。
    inbox.json：{v:1,items:[{id,created,epk,iv,ct}]}；每筆用一次性金鑰 ECDH → AES-GCM 加密，
    內容是 {summary, ops:[{op:'set'|'push'|'upsert'|'remove'|'sync', path, key?, match?, value?, values?}]}。
-   sync：values 逐筆 upsert 並標 src:'同步'；以前同步進來、這次沒有的，股數改成 0（每天盤後從券商帶入持股用）。
+   sync：僅帶入有明確來源及時間的券商更新；未列入的持股保留股數並標待核對。
    已套用的 id 記在 D.inboxApplied，不會重複套用。 */
 const EC={name:'ECDH',namedCurve:'P-256'};
 async function ensureInboxKey(){
@@ -401,37 +402,128 @@ async function openInboxItem(it){
   return JSON.parse(new TextDecoder().decode(pt));
 }
 const getPath=(o,p)=>p?p.split('.').reduce((a,k)=>a==null?a:a[k],o):o;
-function applyOps(ops){
-  let n=0;
-  for(const o of ops||[]){
-    const parts=String(o.path||'').split('.');
-    if(parts.some(k=>!k||k==='__proto__'||k==='constructor'||k==='prototype')) continue;   // 擋原型污染
-    const last=parts.pop(); const parent=getPath(D,parts.join('.'));
-    if(parent==null||typeof parent!=='object') continue;
-    if(o.op==='set'){ parent[last]=o.value; n++; }
-    else if(o.op==='push'){ if(!Array.isArray(parent[last])) parent[last]=[]; parent[last].push(o.value); n++; }
-    else if(o.op==='upsert'&&o.key&&o.value){ if(!Array.isArray(parent[last])) parent[last]=[]; const arr=parent[last];
-      const i=arr.findIndex(x=>x&&x[o.key]===o.value[o.key]); if(i>=0) arr[i]={...arr[i],...o.value}; else arr.push(o.value); n++; }
-    else if(o.op==='sync'&&o.key&&Array.isArray(o.values)){ if(!Array.isArray(parent[last])) parent[last]=[]; const arr=parent[last], seen=new Set(), K=o.key, blank=(SCH[last]&&SCH[last].blank)||{};
-      o.values.forEach(v=>{ if(!v||typeof v!=='object'||v[K]==null) return; const id=String(v[K]); seen.add(id); const nv={...v,src:'同步'}, i=arr.findIndex(x=>x&&String(x[K])===id);
-        if(i>=0) arr[i]={...arr[i],...nv}; else arr.push({...structuredClone(blank),...nv}); });
-      arr.forEach(x=>{ if(x&&x.src==='同步'&&!seen.has(String(x[K]))) x.shares=0; }); n++; }
-    else if(o.op==='remove'&&o.key){ const arr=parent[last]; if(Array.isArray(arr)){ const i=arr.findIndex(x=>x&&x[o.key]===o.match); if(i>=0){ arr.splice(i,1); n++; } } }
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const obj=o=>o!==null&&typeof o==='object'&&!Array.isArray(o);
+function requireInbox(ok){ if(!ok) throw new Error('更新格式不符，整筆未套用'); }
+const inboxText=v=>typeof v==='string'&&v.length<=20000;
+const inboxNum=v=>v===null||typeof v==='number'&&Number.isFinite(v);
+const dayOK=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+const inboxKeys={monthly:'month',assets:'name',loans:'name',holdings:'id',rules:'id',fixed:'name',upcoming:'item',actions:'text',sources:'item',checks:'date',snapshots:'month',events:'name','policy.funds':'name'};
+const inboxExtra={holdings:['src','syncAt','ttm'],loans:['start'],monthly:[]};
+const settingNonnegative=new Set('income bonusYear oneoffYear living buffer1 reinvestStartEf investStartEf efTarget efTarget2 resTarget efMonthly fundAmt divRate divYield divGoal saveM polFee acctRate l3Each l3Keep l3Ef'.split(' '));
+const settingReturn=new Set(['inflation','fundRet','etfRet']);
+function validSetting(k,v){
+  if(settingNonnegative.has(k)) return typeof v==='number'&&Number.isFinite(v)&&v>=0;
+  if(settingReturn.has(k)) return typeof v==='number'&&Number.isFinite(v)&&v>-100;
+  if(['divShare','warnPct','l3DD'].includes(k)) return typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=100;
+  if(k==='loanDay') return Number.isInteger(v)&&v>=1&&v<=31;
+  if(k==='start') return typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+  if(k==='acctMode') return ['獨立帳戶','抵③'].includes(v);
+  if(k==='saleScenario') return ['keep','ef','half','div'].includes(v);
+  return false;
+}
+function validateRow(path,row){
+  requireInbox(obj(row));
+  const key=path==='policy.funds'?'funds':path, sch=SCH[key];
+  requireInbox(sch);
+  const fields=new Map(sch.cols.filter(c=>c.k).map(c=>[c.k,c]));
+  for(const k of Object.keys(sch.blank||{})) if(!fields.has(k)) fields.set(k,{k,n:typeof sch.blank[k]==='number'||sch.blank[k]===null});
+  for(const k of inboxExtra[key]||[]) if(!fields.has(k)) fields.set(k,{k,n:k==='ttm'});
+  for(const [k,v] of Object.entries(row)){
+    requireInbox(fields.has(k));
+    const c=fields.get(k);
+    if(c.chk) requireInbox(typeof v==='boolean');
+    else if(c.n) requireInbox(inboxNum(v));
+    else requireInbox(v===null||inboxText(v));
+    if(['shares','cost','principal','drawn','years','grace','target','maxW'].includes(k)) requireInbox(v===null||v>=0);
+    if(k==='syncAt') requireInbox(dayOK(v));
   }
-  return n;
+}
+function applyOps(ops,summary=''){
+  requireInbox(Array.isArray(ops)&&ops.length>0&&ops.length<=1000);
+  const next=structuredClone(D);
+  let n=0;
+  for(const o of ops){
+    requireInbox(obj(o)&&typeof o.path==='string');
+    const path=o.path, parts=path.split('.');
+    requireInbox(parts.every(k=>k&&!['__proto__','constructor','prototype'].includes(k)));
+    const last=parts.pop(), parent=getPath(next,parts.join('.'));
+    requireInbox(obj(parent));
+    if(o.op==='set'){
+      if(parts.join('.')==='settings') requireInbox(validSetting(last,o.value));
+      else if(path==='policy.funds'){ requireInbox(Array.isArray(o.value)&&o.value.length>0); const names=new Set(); for(const row of o.value){ validateRow(path,row); requireInbox(typeof row.name==='string'&&row.name.trim()&&!names.has(row.name)); names.add(row.name); } }
+      else if(path==='policy.value') requireInbox(inboxNum(o.value)&&(o.value===null||o.value>=0));
+      else if(['policy.name','policy.asof','policy.note'].includes(path)) requireInbox(inboxText(o.value));
+      else requireInbox(false);
+      parent[last]=o.value; n++; continue;
+    }
+    requireInbox(own(inboxKeys,path)&&Array.isArray(parent[last]));
+    const arr=parent[last], key=inboxKeys[path];
+    if(o.op==='sync'){
+      requireInbox(path==='holdings'&&o.key==='id'&&Array.isArray(o.values)&&o.values.length>0);
+      // 舊版未標明來源，不能證明是券商資料；全部留待人工確認。
+      requireInbox(o.source==='永豐'&&dayOK(o.asof)&&typeof o.observedAt==='string'&&Number.isFinite(Date.parse(o.observedAt)));
+      requireInbox(Date.parse(o.observedAt)<=Date.now()+300000&&new Date(Date.parse(o.observedAt)+8*3600000).toISOString().slice(0,10)===o.asof);
+      const previous=next.holdingsSync;
+      requireInbox(!previous||o.asof>=previous.asof&&Date.parse(o.observedAt)>Date.parse(previous.observedAt));
+      requireInbox(arr.every(x=>!x||!x.syncAt||o.asof>=x.syncAt));
+      const seen=new Set();
+      for(const v of o.values){
+        validateRow(path,v);
+        requireInbox(typeof v.id==='string'&&v.id.trim()===v.id&&v.id.length>0&&!seen.has(v.id)
+          &&typeof v.shares==='number'&&Number.isFinite(v.shares)&&v.shares>0
+          &&typeof v.cost==='number'&&Number.isFinite(v.cost)&&v.cost>=0&&v.syncAt===o.asof);
+        seen.add(v.id);
+        const i=arr.findIndex(x=>x&&String(x.id)===v.id);
+        if(i>=0){
+          requireInbox(!arr[i].syncAt||v.syncAt>=arr[i].syncAt);
+          // 保留人工分類與備註；券商庫存不代表其他帳戶，也不自行確認售出。
+          const nv={id:v.id,name:v.name||arr[i].name,shares:v.shares,cost:v.cost,syncAt:v.syncAt,src:'同步',syncStatus:'已帶入'};
+          if(v.kind==='借名') nv.kind='借名';
+          arr[i]={...arr[i],...nv};
+        }else arr.push({...structuredClone(SCH.holdings.blank),id:v.id,name:v.name||v.id,shares:v.shares,cost:v.cost,syncAt:v.syncAt,src:'同步',syncStatus:'已帶入',...(v.kind==='借名'?{kind:'借名'}:{})});
+      }
+      for(const x of arr) if(x&&x.src==='同步'&&!seen.has(String(x.id))) x.syncStatus='此次未列，股數待核對';
+      next.holdingsSync={asof:o.asof,observedAt:o.observedAt}; n++; continue;
+    }
+    if(o.op==='push'||o.op==='upsert'){
+      validateRow(path,o.value);
+      if(o.op==='push'){
+        requireInbox(typeof o.value[key]==='string'&&o.value[key].trim().length>0);
+        arr.push({...structuredClone(SCH[path==='policy.funds'?'funds':path].blank||{}),...o.value}); n++; continue;
+      }
+      requireInbox(o.key===key&&typeof o.value[key]==='string'&&o.value[key].trim().length>0);
+      const matches=arr.filter(x=>x&&x[key]===o.value[key]); requireInbox(matches.length<=1);
+      const i=arr.findIndex(x=>x&&x[key]===o.value[key]);
+      if(path==='holdings'&&i>=0&&o.value.syncAt&&arr[i].syncAt) requireInbox(o.value.syncAt>=arr[i].syncAt);
+      if(i>=0) arr[i]={...arr[i],...o.value};
+      else arr.push({...structuredClone(SCH[path==='policy.funds'?'funds':path].blank||{}),...o.value});
+      n++; continue;
+    }
+    if(o.op==='remove'){
+      requireInbox(o.key===key&&typeof o.match==='string'&&o.match.trim().length>0);
+      // 明確的 remove 才能刪除，且不可誤刪同名多筆。
+      const hits=arr.filter(x=>x&&x[key]===o.match); requireInbox(hits.length<=1);
+      const i=arr.findIndex(x=>x&&x[key]===o.match); if(i>=0){arr.splice(i,1);n++;}
+      continue;
+    }
+    requireInbox(false);
+  }
+  D=next; return n;
 }
 async function applyInbox(){
   if(!D.inboxKey||!D.inboxKey.priv) return '';
   let box; try{ const r=await fetch('inbox.json',{cache:'no-store'}); if(!r.ok) return ''; box=await r.json(); }catch{ return ''; }
-  D.inboxApplied=D.inboxApplied||[]; const done=[], bad=[];
+  if(!Array.isArray(box.items)) return '更新信箱格式異常，原資料保留。';
+  if(!Array.isArray(D.inboxApplied)) D.inboxApplied=[]; const done=[], bad=[];
   for(const it of (box.items||[])){
     if(!it||!it.id||D.inboxApplied.includes(it.id)) continue;
-    try{ const u=await openInboxItem(it); applyOps(u.ops); D.inboxApplied.push(it.id); done.push(u.summary||it.id); }
+    try{ const u=await openInboxItem(it); applyOps(u.ops,u.summary); D.inboxApplied.push(it.id); done.push(u.summary||it.id); }
     catch{ bad.push(it.id); }
   }
-  const live=new Set((box.items||[]).map(it=>it&&it.id)); D.inboxApplied=D.inboxApplied.filter(id=>live.has(id));
+  // 保留已套用 ID，即使信箱清理或版本回復也不重複入帳。
   let m=done.length?`已自動套用 ${done.length} 筆 Claude 的更新：${done.join('；')}。看過沒問題按「儲存」同步到 GitHub。`:'';
-  if(bad.length) m+=(m?' ':'')+`有 ${bad.length} 筆更新打不開（可能是用舊的公開鎖加密），已略過。`;
+  if(bad.length) m+=(m?' ':'')+`有 ${bad.length} 筆更新未整筆套用（格式、來源、日期或公開鎖待核對）；原資料保留。`;
   return m;
 }
 
@@ -446,12 +538,18 @@ async function boot(){
 async function unlockWith(key){
   let data=await decryptVault(VAULT,key), msg='';
   KEY=key; SALT=unb64(VAULT.salt); ITER=VAULT.iter;
-  const draft=ls.get('fin.draft');
-  if(draft){ try{ const dv=JSON.parse(draft); if(dv.salt===VAULT.salt){ const dd=await decryptVault(dv,key); if((dd.savedAt||'')>(data.savedAt||'')){ data=dd; dirty=true; msg='這台裝置上有還沒同步的修改（本機草稿），已經載入。按「儲存」同步到 GitHub。'; } } }catch{} }
+  BASE=await vaultIdentity(VAULT); recoveryKey=null;
+  const draft=ls.get(DRAFT_KEY), legacy=ls.get('fin.draft');
+  if(draft){ try{ const dv=JSON.parse(draft);
+      if(dv.base!==BASE||dv.repo!==repoName()||dv.vault.salt!==VAULT.salt) throw new Error('草稿版本不同');
+      data=await decryptVault(dv.vault,key); dirty=true; msg='已載入同版本本機草稿，核對後可同步。';
+    }catch{ recoveryKey=DRAFT_KEY; } }
+  if(!recoveryKey&&legacy) recoveryKey='fin.draft';
+  if(recoveryKey){ msg=(msg?msg+' ':'')+'有舊草稿待核對，暫停儲存以保護既有資料。'; showRecovery(); }
   D=data; if(migrate()){ dirty=true; msg='已套用新版計算與規劃結構（自動帶入貸款、現金門檻、資料狀態）。確認沒問題後按「儲存」同步到 GitHub。'; }
   try{ if(await ensureInboxKey()){ dirty=true; msg=(msg?msg+' ':'')+'已建立「更新信箱」金鑰：按一次「儲存」後，Claude 就能把每月更新直接送進平台。'; }
     const im=await applyInbox(); if(im){ dirty=true; msg=(msg?msg+' ':'')+im; } }catch(e){ console.warn('更新信箱失敗',e); }
-  $('#lock').hidden=true; $('#app').hidden=false;
+  $('#lock').hidden=true; $('#app').hidden=false; showRecovery();
   buildNav(); showTab(ls.get('fin.tab')||'overview'); renderAll(); setDirty(dirty,dirty?'draft':''); showBanner(msg);
 }
 $('#lockf').addEventListener('submit',async e=>{ e.preventDefault(); $('#pwerr').textContent='解鎖中…';
@@ -488,27 +586,88 @@ function migrate(){
 
 /* ========== 儲存 ========== */
 function repoName(){ const r=ls.get('fin.repo'); if(r) return r; const h=location.hostname.match(/^([^.]+)\.github\.io$/); const p=location.pathname.split('/').filter(Boolean)[0]; return h&&p?`${h[1]}/${p}`:'a0981755429-debug/tw-stock-cloud'; }
-let draftT=null;
-function setDirty(v,state){ dirty=v; const st=$('#savest');
-  if(v){ st.textContent='本機草稿（尚未同步）'; clearTimeout(draftT); draftT=setTimeout(saveDraft,800); } else if(state) st.textContent=state; }
-async function saveDraft(){ D.savedAt=new Date().toISOString(); ls.set('fin.draft',JSON.stringify(await encryptData())); }
-$('#saveBtn').onclick=async()=>{
-  if(upsertSnap(true)){ renderAssets(); toast('這個月還沒有淨值快照，已自動記一筆'); }
-  D.savedAt=new Date().toISOString(); D.updatedAt=D.savedAt.slice(0,10);
-  const v=await encryptData(); const body=JSON.stringify(v)+'\n'; const tok=ls.get('fin.token');
-  if(!tok){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([body],{type:'application/json'})); a.download='vault.json'; a.click();
-    ls.set('fin.draft',body); clearTimeout(draftT); dirty=false; $('#savest').textContent='已下載備份（GitHub 和其他裝置還是舊資料）'; return; }
-  $('#savest').textContent='同步中…';
-  const api=`https://api.github.com/repos/${repoName()}/contents/docs/finance/vault.json`;
-  const H={Authorization:'Bearer '+tok,Accept:'application/vnd.github+json'};
-  try{
-    const cur=await fetch(api+'?ref=main',{headers:H,cache:'no-store'}); const sha=cur.ok?(await cur.json()).sha:undefined;
-    const r=await fetch(api,{method:'PUT',headers:H,body:JSON.stringify({message:'更新財務規劃資料 '+D.updatedAt,content:btoa(body),sha,branch:'main'})});
-    if(!r.ok) throw new Error(r.status);
-    VAULT=v; ls.del('fin.draft'); clearTimeout(draftT); showBanner(''); dirty=false;
-    $('#savest').textContent='已同步到 GitHub '+new Date().toTimeString().slice(0,5);
-  }catch(e){ const m={401:'金鑰錯誤或過期',403:'金鑰沒有寫入權限（Contents 要選 Read and write）',404:'金鑰沒有勾到這個 repo'}[e.message]||e.message; $('#savest').textContent='同步失敗：'+m+'。修改留在本機草稿。'; }
+const DRAFT_KEY='fin.draft.v2';
+let draftT=null, draftSeq=0, BASE=null, recoveryKey=null, saving=false, changingPassword=false, revision=0;
+async function vaultIdentity(v){
+  if(!v||v.v!==1||typeof v.ct!=='string'||typeof v.iv!=='string'||typeof v.salt!=='string') throw new Error('資料檔格式錯誤');
+  const material=JSON.stringify([v.v,v.kdf,v.iter,v.salt,v.iv,v.ct,v.pub?.kty,v.pub?.crv,v.pub?.x,v.pub?.y]);
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(material));
+  return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+}
+function showRecovery(){ $('#draftRecovery').hidden=!recoveryKey; }
+function downloadVault(body,name){ const a=document.createElement('a'); const url=URL.createObjectURL(new Blob([body],{type:'application/json'})); a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
+$('#draftDownload').onclick=()=>{
+  const raw=ls.get(recoveryKey); if(!raw) return;
+  let body=raw; try{const p=JSON.parse(raw); if(p.vault) body=JSON.stringify(p.vault)+'\n';}catch{}
+  downloadVault(body,'vault-recovery.json');
 };
+$('#draftRelease').onclick=()=>{
+  if(!recoveryKey||!confirm('請確認已下載並妥善保存舊草稿。解除後將以目前載入的版本繼續，不會自動合併舊草稿。')) return;
+  ls.del(recoveryKey);
+  recoveryKey=ls.get(DRAFT_KEY)?DRAFT_KEY:ls.get('fin.draft')?'fin.draft':null;
+  // 如果已經載入的 v2 草稿來源正確，只需解除舊版草稿的暫停。
+  if(recoveryKey===DRAFT_KEY){try{const p=JSON.parse(ls.get(DRAFT_KEY));if(p.base===BASE&&p.repo===repoName())recoveryKey=null;}catch{}}
+  showRecovery(); if(!recoveryKey){showBanner('已解除暫停，請核對目前資料再儲存。');if(dirty)setDirty(true);}
+};
+function setDirty(v,state){ dirty=v; const st=$('#savest');
+  if(v){ revision++; st.textContent=recoveryKey?'舊草稿待核對，暫停儲存':'本機草稿（尚未同步）'; clearTimeout(draftT); if(!saving&&!recoveryKey) draftT=setTimeout(()=>saveDraft().catch(()=>{st.textContent='本機草稿寫入失敗，請先下載備份。';}),800); }
+  else if(state) st.textContent=state;
+}
+function writeDraft(v,base=BASE,repo=repoName()){
+  const body=JSON.stringify({base,repo,vault:v});
+  localStorage.setItem(DRAFT_KEY,body);
+  if(localStorage.getItem(DRAFT_KEY)!==body) throw new Error('本機草稿寫入失敗');
+}
+async function saveDraft(){
+  if(!D||recoveryKey||saving) return;
+  const seq=++draftSeq, base=BASE, repo=repoName();
+  D.savedAt=new Date().toISOString(); const v=await encryptData();
+  if(seq===draftSeq&&!saving&&!recoveryKey&&base===BASE) writeDraft(v,base,repo);
+}
+async function checkedRemoteSha(cur,base){
+  if(!cur.ok) throw new Error(String(cur.status));
+  const info=await cur.json();
+  if(typeof info.sha!=='string'||!info.sha||info.encoding!=='base64'||typeof info.content!=='string') throw new Error('無法確認雲端版本');
+  const remote=JSON.parse(new TextDecoder().decode(unb64(info.content.replace(/\s/g,''))));
+  if(await vaultIdentity(remote)!==base) throw new Error('版本衝突');
+  return info.sha;
+}
+$('#saveBtn').onclick=async()=>{
+  if(saving||changingPassword) return;
+  if(recoveryKey){showRecovery();$('#savest').textContent='請先備份並核對舊草稿';return;}
+  saving=true; clearTimeout(draftT); draftSeq++;
+  $('#app').inert=true; $('#savest').textContent='同步中…';
+  let v=null, base=BASE, rev=revision, repo=repoName(), localOK=false;
+  try{
+    if(upsertSnap(true)){ renderAssets(); toast('這個月還沒有淨值快照，已自動記一筆'); }
+    D.savedAt=new Date().toISOString(); D.updatedAt=D.savedAt.slice(0,10); rev=revision;
+    v=await encryptData(); const body=JSON.stringify(v)+'\n', tok=ls.get('fin.token');
+    // 先保留加密草稿，再嘗試把同一版本同步。寫入失敗也可下載備份。
+    try{writeDraft(v,base,repo);localOK=true;}catch{}
+    if(!tok){downloadVault(body,'vault.json'); dirty=true; $('#savest').textContent='已下載備份（尚未同步到 GitHub）';return;}
+    if(!localOK) throw new Error('本機草稿保存失敗，已停止同步');
+    const api='https://api.github.com/repos/'+repo+'/contents/docs/finance/vault.json';
+    const H={Authorization:'Bearer '+tok,Accept:'application/vnd.github+json'};
+    const cur=await fetch(api+'?ref=main',{headers:H,cache:'no-store'});
+    const sha=await checkedRemoteSha(cur,base);
+    const r=await fetch(api,{method:'PUT',headers:H,body:JSON.stringify({message:'更新財務規劃資料 '+D.updatedAt,content:btoa(body),sha,branch:'main'})});
+    if(!r.ok) throw new Error(String(r.status));
+    VAULT=v; BASE=await vaultIdentity(v); clearTimeout(draftT); showBanner('');
+    if(revision===rev){ls.del(DRAFT_KEY);dirty=false;$('#savest').textContent='已同步到 GitHub '+new Date().toTimeString().slice(0,5);}
+    else{dirty=true;$('#savest').textContent='已同步上一版，尚有本機修改';}
+  }catch(e){
+    const conflict=['版本衝突','409','422'].includes(e.message);
+    const m=conflict?'雲端已有不同版本，未覆寫。請先下載本機草稿，再重新整理核對新版':({401:'金鑰錯誤或過期',403:'金鑰沒有寫入權限',404:'找不到資料檔或金鑰權限不足'}[e.message]||e.message);
+    $('#savest').textContent='同步失敗：'+m+'。'+(localOK?'修改留在本機草稿。':'請下載加密備份。');
+    if(conflict) showBanner(m+'。');
+    if(v&&!localOK) downloadVault(JSON.stringify(v)+'\n','vault-recovery.json');
+    dirty=true;
+  }finally{
+    saving=false;$('#app').inert=false;
+    if(dirty&&revision!==rev&&!recoveryKey) setDirty(true);
+  }
+};
+window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue='';}});
 
 /* ========== 計算：貸款 ========== */
 const pmt=(P,i,n)=>i===0?P/n:P*i/(1-Math.pow(1+i,-n));
@@ -634,7 +793,7 @@ const SCH={
   loans:{cols:[{k:'name',t:'分段',w:1},{k:'kind',t:'種類',o:['房貸','理財型','到期還本']},{k:'principal',t:'本金／額度',n:1},{k:'drawn',t:'已動用',n:1},{k:'rate',t:'利率%',n:1,step:.01},{k:'years',t:'年限',n:1},{k:'grace',t:'寬限年',n:1},
     {t:'這個月繳',c:l=>loanPayAt(l,NOW)},{t:'目前餘額',c:l=>loanBalAt(l,NOW)},{t:'還清',c:l=>ymS(loanStart(l)+l.years*12-1),txt:1},{k:'note',t:'備註',w:1}],blank:{name:'',kind:'房貸',principal:null,drawn:null,rate:null,years:null,grace:0,start:'',note:''}},
   holdings:{cols:[{k:'id',t:'代號'},{k:'name',t:'名稱'},{k:'kind',t:'類別',o:['高股息','個股','待賣','借名','其他']},{k:'shares',t:'股數',n:1},{k:'cost',t:'成本',n:1},{k:'price',t:'現價',n:1,step:.01,ph:h=>PRICES[h.id]??''},
-    {t:'市值',c:h=>hval(h)},{t:'損益',c:h=>hval(h)!=null&&h.cost?hval(h)-h.cost:null,warn:v=>v<0},{t:'占比',c:h=>{const T=holdTotal();return !isNom(h)&&T&&hval(h)!=null?hval(h)/T:null},p:1},{k:'target',t:'目標 %',n:1,step:1},{k:'dps',t:'每次配息',n:1,step:.001},{k:'payM',t:'發放月'},{k:'note',t:'備註',w:1}],
+    {t:'市值',c:h=>hval(h)},{t:'損益',c:h=>hval(h)!=null&&h.cost?hval(h)-h.cost:null,warn:v=>v<0},{t:'占比',c:h=>{const T=holdTotal();return !isNom(h)&&T&&hval(h)!=null?hval(h)/T:null},p:1},{k:'target',t:'目標 %',n:1,step:1},{k:'dps',t:'每次配息',n:1,step:.001},{k:'payM',t:'發放月'},{t:'同步狀態',c:h=>h.syncStatus||'',txt:1},{k:'note',t:'備註',w:1}],
     blank:{id:'',name:'',kind:'高股息',shares:0,cost:0,target:0,payM:'',dps:null,ttm:null,note:''}},
   actions:{cols:[{k:'done',t:'完成',chk:1},{k:'when',t:'時程'},{k:'text',t:'事項',w:1},{k:'area',t:'分類',o:['貸款','收支','資產','投資','保單','保障','記帳','其他']}],blank:{done:false,when:'',text:'',area:'其他'}},
   sources:{cols:[{k:'done',t:'已補',chk:1},{k:'freq',t:'頻率',o:['每月','每季','每年','事件','一次性']},{k:'inst',t:'機構'},{k:'item',t:'要下載的資料',w:1},{k:'fmt',t:'格式'},{k:'status',t:'狀態',o:['已有','缺口','待確認']},{k:'last',t:'最近補到'},{k:'note',t:'用途',w:1}],blank:{done:false,freq:'每月',inst:'',item:'',fmt:'',status:'缺口',last:'',note:''}},
@@ -1186,8 +1345,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{ if(
 /* ========== 設定動作 ========== */
 $('#tokSave').onclick=()=>{ const t=$('#tokIn').value.trim(), r=$('#repoIn').value.trim(); if(r) ls.set('fin.repo',r); if(t) ls.set('fin.token',t); $('#tokIn').value=''; $('#tokSt').dataset.msg=''; renderSettings(); if(t) $('#tokSt').textContent='已設定金鑰，按右上角「儲存」同步'; };
 $('#tokClear').onclick=()=>{ ls.del('fin.token'); renderSettings(); };
-$('#pwChange').onclick=async()=>{ const a=$('#np1').value,b=$('#np2').value; if(a.length<8){ $('#pwSt').textContent='至少 8 個字。'; return; } if(a!==b){ $('#pwSt').textContent='兩次不一樣。'; return; }
-  SALT=crypto.getRandomValues(new Uint8Array(16)); KEY=await derive(a,SALT,ITER,true); ls.del('fin.key'); $('#np1').value=$('#np2').value=''; setDirty(true); $('#pwSt').textContent='已換成新密碼，按上方「儲存」同步後生效。'; };
+$('#pwChange').onclick=async()=>{ if(saving||changingPassword) return; const a=$('#np1').value,b=$('#np2').value; if(a.length<8){ $('#pwSt').textContent='至少 8 個字。'; return; } if(a!==b){ $('#pwSt').textContent='兩次不一樣。'; return; }
+  changingPassword=true; try{ const salt=crypto.getRandomValues(new Uint8Array(16)); const key=await derive(a,salt,ITER,true); SALT=salt; KEY=key; ls.del('fin.key'); $('#np1').value=$('#np2').value=''; setDirty(true); $('#pwSt').textContent='已換成新密碼，按上方「儲存」同步後生效。'; }catch{$('#pwSt').textContent='變更密碼失敗，原密碼保留。';}finally{changingPassword=false;} };
 $('#exportJson').onclick=()=>{ const {inboxKey,...rest}=D; const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(rest,null,1)],{type:'application/json'})); a.download='finance-data.json'; a.click(); };
 $('#importJson').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const keep={inboxKey:D.inboxKey,inboxApplied:D.inboxApplied}; D=JSON.parse(await f.text()); if(keep.inboxKey) D.inboxKey=keep.inboxKey; D.inboxApplied=[...new Set([...(keep.inboxApplied||[]),...(D.inboxApplied||[])])]; migrate(); setDirty(true); renderAll(); }catch{ alert('讀不到這個 JSON。'); } };
 $('#srcReset').onclick=()=>{ D.sources.forEach(s=>s.done=false); renderTable('sources'); setDirty(true); };

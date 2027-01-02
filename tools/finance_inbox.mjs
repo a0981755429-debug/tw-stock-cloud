@@ -2,7 +2,7 @@
 // 加密的人（例如 Claude）看不到平台資料，也不需要密碼；只有平台解鎖後才打得開、自動套用。
 //
 //   加一筆：node tools/finance_inbox.mjs add 更新.json [docs/finance/vault.json] [docs/finance/inbox.json] [--kind 類別 [--replace]]
-//           --kind 會以明文標在這筆外面（例如 holdings）；加 --replace 會先刪掉同類別的舊筆（每天的持股同步只留最新一筆）
+//           --kind 會以明文標在這筆外面（例如 holdings）；加 --replace 會先刪掉同類別的舊筆（僅人工明確確認後使用；自動持股同步不覆蓋未核對舊筆）
 //   列出：  node tools/finance_inbox.mjs list [docs/finance/inbox.json]
 //   清掉：  node tools/finance_inbox.mjs prune 保留筆數 [docs/finance/inbox.json]
 //
@@ -14,9 +14,9 @@
 //       { "op": "set",    "path": "policy.value", "value": 3993962 },
 //       { "op": "remove", "path": "holdings", "key": "id", "match": "3501" },
 //       { "op": "push",   "path": "actions",  "value": { "done": false, "when": "2026/12", "text": "…" } },
-//       { "op": "sync",   "path": "holdings", "key": "id", "values": [ { "id": "0056", "shares": 1000, "cost": 36000 } ] } ] }
+//       { "op": "sync", "path": "holdings", "key": "id", "source": "永豐", "asof": "2026-12-01", "observedAt": "2026-12-01T07:00:00Z", "values": [ { "id": "0056", "shares": 1000, "cost": 36000, "syncAt": "2026-12-01" } ] } ] }
 // upsert 只覆蓋 value 裡有的欄位，其他欄位（例如你在網頁上寫的備註）保留。
-// sync：values 逐筆 upsert（標上 src:"同步"）；以前同步進來、這次沒有的，股數改成 0（當成已賣出）。
+// sync：values 逐筆 upsert（標上 src:"同步"）；以前同步進來、這次沒有的，保留股數並標示待核對。來源、日期或時間未明的舊同步不自動套用。
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { webcrypto as crypto, randomBytes } from "node:crypto";
 
