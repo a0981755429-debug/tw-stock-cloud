@@ -166,7 +166,7 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13px}
   <nav class="snav" id="snav" role="tablist"></nav>
 </header>
 <div id="banner" hidden></div>
-<div id="draftRecovery" class="card" hidden><p class="hint">有來源版本不同或無法確認的舊草稿。為避免覆蓋，暫停儲存。請先下載加密備份，核對舊草稿後才可解除；新版資料已另外載入。</p><div class="row"><button class="btn" id="draftDownload">下載舊草稿（加密）</button><button class="btn ghost" id="draftRelease">確認已備份，解除暫停</button></div></div>
+<div id="draftRecovery" class="card" hidden><p class="hint">有來源版本不同或無法確認的舊草稿。為避免覆蓋，暫停儲存。請先下載加密備份，核對舊草稿後才可解除；新版資料已另外載入。</p><div class="row"><button class="btn" id="draftPreview">查看舊草稿差異</button><button class="btn" id="draftDownload">下載舊草稿（加密）</button><button class="btn ghost" id="draftRelease">確認已備份，解除暫停</button></div><div id="draftPwWrap" hidden><label class="st">若舊草稿的密碼不同，請在此裝置輸入<input id="draftPw" type="password" autocomplete="off"></label></div><pre id="draftDiff" class="hint" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto" hidden></pre></div>
 <main>
 
 <section id="p-overview">
@@ -523,7 +523,7 @@ async function applyInbox(){
   }
   // 保留已套用 ID，即使信箱清理或版本回復也不重複入帳。
   let m=done.length?`已自動套用 ${done.length} 筆 Claude 的更新：${done.join('；')}。看過沒問題按「儲存」同步到 GitHub。`:'';
-  if(bad.length) m+=(m?' ':'')+`有 ${bad.length} 筆更新未整筆套用（格式、來源、日期或公開鎖待核對）；原資料保留。`;
+  if(bad.length) m+=(m?' ':'')+`有 ${bad.length} 筆更新未整筆套用（格式、來源、日期或公開鎖待核對）；原資料保留。舊版持股同步若缺來源及時間，請等下一次成功券商同步。`;
   return m;
 }
 
@@ -594,7 +594,36 @@ async function vaultIdentity(v){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(material));
   return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
 }
-function showRecovery(){ $('#draftRecovery').hidden=!recoveryKey; }
+function showRecovery(){
+  $('#draftRecovery').hidden=!recoveryKey;
+  if(!recoveryKey){ $('#draftDiff').hidden=true; $('#draftDiff').textContent=''; $('#draftPw').value=''; $('#draftPwWrap').hidden=true; }
+}
+function draftDifferences(old,current){
+  const roots=['settings','monthly','assets','loans','holdings','policy','actions','fixed','sources','checks','phases','annual','upcoming','snapshots','rules','events'];
+  const changes=[]; let count=0;
+  const visit=(a,b,path)=>{
+    if(JSON.stringify(a)===JSON.stringify(b)) return;
+    if((Array.isArray(a)&&Array.isArray(b))||(a&&b&&typeof a==='object'&&typeof b==='object'&&!Array.isArray(a)&&!Array.isArray(b))){
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)])) visit(a[k],b[k],path+'.'+k);
+      return;
+    }
+    count++; if(changes.length<120) changes.push(path+'：舊草稿 '+(JSON.stringify(a)??'未填')+' ／ 目前 '+(JSON.stringify(b)??'未填'));
+  };
+  for(const k of roots) visit(old?.[k],current?.[k],k);
+  return {count,changes};
+}
+$('#draftPreview').onclick=async()=>{
+  const field=$('#draftPw'), out=$('#draftDiff'), pass=field.value; field.value='';
+  out.hidden=false; out.textContent='正在本機解密舊草稿…';
+  try{
+    const raw=JSON.parse(ls.get(recoveryKey)), v=raw.vault||raw;
+    const key=pass?await derive(pass,unb64(v.salt),v.iter,false):KEY;
+    const old=await decryptVault(v,key);
+    const result=draftDifferences(old,D);
+    out.textContent=result.count?'只讀比較，不會還原或修改資料。共 '+result.count+' 項差異（依欄位順序列出，最多 120 項）：\n'+result.changes.join('\n'):'財務欄位沒有差異。';
+    $('#draftPwWrap').hidden=true;
+  }catch{out.textContent='無法用目前的密碼讀取舊草稿。可輸入該草稿的原密碼再按「查看舊草稿差異」，或先下載加密備份。';$('#draftPwWrap').hidden=false;}
+};
 function downloadVault(body,name){ const a=document.createElement('a'); const url=URL.createObjectURL(new Blob([body],{type:'application/json'})); a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
 $('#draftDownload').onclick=()=>{
   const raw=ls.get(recoveryKey); if(!raw) return;

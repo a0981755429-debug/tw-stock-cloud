@@ -84,3 +84,26 @@ test('儲存按鈕：核對後另一裝置搶先寫入，409 保留草稿',async
   const h=saveHarness({remote:vault('A'),putStatus:409});await h.init(vault('A'));await h.save();
   assert.equal(h.calls.length,2);assert.match(h.status(),/未覆寫/);assert.ok(h.store.get('fin.draft.v2'));
 });
+
+test('舊草稿差異僅比較財務欄位，不洩露私鑰且不變動資料',()=>{
+  const diff=new Function(take('function draftDifferences(', "$('#draftPreview').onclick=")+'return draftDifferences')();
+  const a={assets:[{name:'fake',amount:100}],inboxKey:{priv:'mock-private-old'}};
+  const b={assets:[{name:'fake',amount:200}],inboxKey:{priv:'mock-private-new'}};
+  const before=JSON.stringify([a,b]),result=diff(a,b);
+  assert.equal(result.count,1);assert.match(result.changes[0],/100.*200/);
+  assert.doesNotMatch(JSON.stringify(result),/mock-private/);assert.equal(JSON.stringify([a,b]),before);
+});
+test('以舊版 ECDH 更新格式加解密月報，且無來源同步整筆略過',async()=>{
+  const {sealItem}=await import('../tools/finance_inbox.mjs');
+  const kp=await webcrypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveKey']);
+  const pub=await webcrypto.subtle.exportKey('jwk',kp.publicKey);
+  const priv=await webcrypto.subtle.exportKey('jwk',kp.privateKey);
+  const good=await sealItem(pub,{summary:'測試月報',ops:[{op:'upsert',path:'monthly',key:'month',value:{month:'2026-12',income:123}},{op:'upsert',path:'assets',key:'name',value:{name:'測試帳戶',amount:456}},{op:'push',path:'actions',value:{text:'測試事項',done:false}}]});
+  const bad=await sealItem(pub,{summary:'測試舊同步',ops:[{op:'push',path:'actions',value:{text:'不應加入'}},{op:'sync',path:'holdings',key:'id',values:[]}]});
+  const model=fresh();model.inboxKey={pub,priv};model.inboxApplied=[];
+  const f=new Function('D','crypto','TextDecoder','unb64','fetch','structuredClone',
+    schema+take('const EC=', 'async function boot(')+'return {applyInbox,get:()=>D}')(
+    model,webcrypto,TextDecoder,s=>Uint8Array.from(Buffer.from(s,'base64')),async()=>({ok:true,json:async()=>({items:[good,bad]})}),clone);
+  assert.match(await f.applyInbox(),/1 筆/);assert.equal(f.get().monthly[0].income,123);assert.equal(f.get().assets[0].amount,456);assert.equal(f.get().actions.length,1);assert.deepEqual(f.get().inboxApplied,[good.id]);
+  await f.applyInbox();assert.equal(f.get().actions.length,1);
+});
